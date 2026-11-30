@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-11-27
+updated: 2026-11-30
 sources:
+  - https://github.com/ROCm/hrx-system/issues/3572
+  - https://github.com/ROCm/rocm-systems/issues/14586
   - https://github.com/ahrefs/ocannl/issues/2509
   - https://github.com/ROCm/rocm-systems/pull/16815
   - https://github.com/ROCm/rocm-systems/blob/65575fbbe6f73b9d9d96bfbcb523c856709e664c/emulation/rocjitsu/README.md
@@ -80,6 +82,7 @@ llama.cpp's spill job (`.github/workflows/hip-quality-check.yml` on master, read
 [ROCm/hrx-system](https://github.com/ROCm/hrx-system) (Apache-2.0) holds Loom (compiler, runtime and `loom-serve` inference server), `libhrx` (C API with an optional HIP compatibility binding) and `libamdf` (native AMD device access through amdgpu/KFD, with no ROCm SDK or ROCr). The README calls it a tech preview and "not an official component of the ROCm stack".[^hrxreadme]
 
 - **gfx1030 / gfx900: Leave.** The target guide says "GCN, CDNA 1, and RDNA 1/2 do not currently have native Loom compilation paths", so only a Vulkan device can use them through the SPIR-V path.[^hrxtargets] `BUILDING.md` lists `gfx10-3-generic` and `gfx9-generic` as runtime selectors that the Loom compiler does not support.[^hrxbuild] There is no native `v_dot2` / `sdot4` codegen and nothing that plugs into a ROCm 7.x / RCCL stack.
+- **gfx1030 confirmed by a user (2026-11-30).** [hrx-system#3572](https://github.com/ROCm/hrx-system/issues/3572) (open) reports `loom-compile --target=amdgpu:gfx1030` failing with `INVALID_ARGUMENT; AMDGPU target 'gfx1030' is not supported`, while gfx1100, gfx1151 and gfx1200 compile HSACO.[^hrx3572] Still Leave until AMD answers.
 - **gfx1100: Later.** RDNA 3 (`gfx1100`–`gfx1103`) is listed as a primary target with native HSACO execution, rated "Broad" correctness and "Tuned" performance.[^hrxtargets] A `loom-serve` smoke test would be a side experiment, separate from any vLLM stack.
 - **HIP binding.** `libhrx/src/binding/hip/amdhip64.map` is a `libamdhip64` symbol version script "generated from TheRock nightly libamdhip64.so exports".[^hrxhip] The binding's device-info code maps `gfx1030` to compute capability 10.3,[^hrxinit] but loading hipcc-built gfx1030 code objects through it is untested here (unsourced as working).
 - **Reference docs.** `docs/reference/amd/gpu/` documents PM4, SDMA, queues and counters with footnotes to driver and kernel sources.[^hrxdocs] Cache-policy and silicon claims from it belong on the [silicon/](../../silicon/) pages, not here.
@@ -89,6 +92,12 @@ llama.cpp's spill job (`.github/workflows/hip-quality-check.yml` on master, read
 [rocm-systems#16815](https://github.com/ROCm/rocm-systems/pull/16815) (open, filed 2026-11-25) says that during gfx1250 enablement [rocm-systems 9d29a1d](https://github.com/ROCm/rocm-systems/commit/9d29a1da312470ebfb1cc3d862e607d9a1960559) (#9541) dropped entries from Compute Profiler's own counter override, and gfx1100 still lacks the historical set. Because Compute supplies its YAML through `ROCPROFILER_METRICS_PATH`, the installed SDK definitions cannot fill the gap. The PR restores 84 gfx1100 definitions (41 raw selectors, 43 derived metrics/constants).[^sys16815]
 
 For us: if `rocprof-compute` on a W7800 or 7900 XTX reports missing counters, this is the first suspect; plain `rocprofv3` counter collection uses the SDK definitions and is the fallback. Whether the 7.14.0 tree predates #9541 was not checked. gfx1030 is not part of the PR.
+
+## `rocprofv3 --kernel-trace` crashes HIP graph replays (old SDKs)
+
+[rocm-systems#14586](https://github.com/ROCm/rocm-systems/issues/14586) (open) reports that kernel-dispatch tracing breaks HIP graph replays while clr graph packet capture is on, which is the default. On ROCm 7.2.0 and 7.2.4 (rocprofiler-sdk 1.1.0), traced replays end in a SIGSEGV, heap corruption or hang. `DEBUG_CLR_GRAPH_PACKET_CAPTURE=0` runs clean.[^sys14586] A 2026-11-20 version matrix on gfx942 shows crashes on 7.1.1 and 7.2.0, and on 7.2.4 only with about 32k kernels in flight. 7.14.1 (SDK 1.3.2) and 10.2.0 (SDK 1.4.2) ran clean. A 2026-11-29 comment shows the same crash on an RX 7900 XT (gfx1100) with 7.2.0.[^sys14586]
+
+For us: our pin, 7.14.0, is not in the matrix. If tracing a graph-captured decode crashes, rerun with `DEBUG_CLR_GRAPH_PACKET_CAPTURE=0` before blaming the engine. Then the trace shows the uncaptured launch path, not the replayed packets.
 
 ## Autotune timing order bias on RDNA3 (watch)
 
@@ -115,3 +124,5 @@ TheRock main now pins rocm-systems `16ad3db` ([TheRock#9822](https://github.com/
 [^hrxdocs]: `docs/reference/amd/gpu/` at `39d683333c2b`. https://github.com/ROCm/hrx-system/tree/39d683333c2b5d393ddd51aef1eb3c1d01e9a07e/docs/reference/amd/gpu
 [^sys16815]: rocm-systems#16815, open, filed 2026-11-25 15:57 UTC; PR body (cause in #9541, override via ROCPROFILER_METRICS_PATH, 84 restored definitions). https://github.com/ROCm/rocm-systems/pull/16815
 [^ocannl2509]: ahrefs/ocannl#2509, open, filed 2026-11-26 20:45 UTC; issue body (gfx1102 per-HQD phase, 32-workgroup period, 20-43% bias, 8.12 vs 11.5 us). https://github.com/ahrefs/ocannl/issues/2509
+[^hrx3572]: ROCm/hrx-system#3572, "[Feature]: Any support for gfx1030", open, filed 2026-11-30. https://github.com/ROCm/hrx-system/issues/3572
+[^sys14586]: ROCm/rocm-systems#14586, open, filed 2026-10-29; issue body (7.2.0/7.2.4 table, DEBUG_CLR_GRAPH_PACKET_CAPTURE=0), aboitreaud comment 2026-11-20 03:22 UTC (gfx942 version matrix), eddiefleurent comment 2026-11-29 19:30 UTC (gfx1100, 7.2.0). https://github.com/ROCm/rocm-systems/issues/14586

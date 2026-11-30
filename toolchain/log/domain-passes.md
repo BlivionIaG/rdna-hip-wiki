@@ -2,6 +2,14 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - https://github.com/vladmandic/sdnext/issues/5232
+  - https://github.com/triton-lang/triton/pull/12042
+  - https://github.com/PrismML-Eng/llama.cpp/issues/506
+  - https://github.com/freriadoc/Avalon/issues/67
+  - https://github.com/ROCm/rocm-systems/issues/14586
+  - https://github.com/ROCm/hrx-system/issues/3572
+  - https://github.com/unixyo/strata-rdna2-gfx1030-recipe/issues/1
+  - https://github.com/AMD-AGI/Hyperloom/issues/2746
   - https://github.com/Niko1221/Strata/issues/5162
   - https://github.com/ROCm/rocm-systems/issues/10021
   - https://github.com/ROCm/rocm-libraries/pull/16831
@@ -789,3 +797,17 @@ Vs domain 2026-11-26 ~10:30. **No dest bump** (live **7.14.0**). Releases unchan
 | [rocm-libraries#16803](https://github.com/ROCm/rocm-libraries/issues/16803), [#16807](https://github.com/ROCm/rocm-libraries/issues/16807) | Leave | Nightly CI: hipDNN BatchnormPointwise test-order state leak; TensileLite snapshot key count. Not kernels. |
 | [ROCm/vllm#1452](https://github.com/ROCm/vllm/pull/1452), CK fmha RDNA PRs #16691/#16799 | Leave engine | RDNA prefill / fmha tuning, gfx11/12. |
 
+## 2026-11-30 ~10:45 — domain pass (Triton 3.9 drops gfx1030 downstream; 10.1 stream SIGSEGV on gfx1201; rocprofv3 graph trace crash; not dest)
+
+Compared with the domain pass of 2026-11-27 ~10:30. **No dest bump** (live **7.14.0**, Triton 3.7.1). Releases unchanged (therock-10.2, rocm-7.14.0, hipfire v0.4.8).
+
+| Item | Verdict | Note |
+|---|---|---|
+| [sdnext#5232](https://github.com/vladmandic/sdnext/issues/5232) / [triton#12042](https://github.com/triton-lang/triton/pull/12042) | **Take (compiler)** | triton-rocm 3.9.0 (now on the pytorch rocm7.14 index) fails on gfx1030; 3.8.0/3.7.1 work. Live image pins 3.7.1; keep ≤3.8 on any bump. New [compiler/](../compiler/README.md) gotcha. |
+| [PrismML llama.cpp#506](https://github.com/PrismML-Eng/llama.cpp/issues/506) | Take (runtime) | TheRock#10048's ROCm 10.1 `hipStreamCreateWithFlags` SIGSEGV also hits gfx1201; ROCm 7.2 userspace runs. Added to [runtime/](../runtime/README.md). |
+| [Avalon#67](https://github.com/freriadoc/Avalon/issues/67) | Take (runtime) | gfx1100 idle 100% / ~93 W once a process opens a 9th compute queue (ROCm 10.1/10.2). Added under TheRock#9484 in [runtime/](../runtime/README.md). |
+| [rocm-systems#14586](https://github.com/ROCm/rocm-systems/issues/14586) | Take (tools) | `rocprofv3 --kernel-trace` crashes graph replays on 7.1-7.2.x (gfx1100 seen), clean on 7.14.1/10.2; `DEBUG_CLR_GRAPH_PACKET_CAPTURE=0`. New [tools/](../tools/README.md) section. |
+| [hrx-system#3572](https://github.com/ROCm/hrx-system/issues/3572) | Note (tools) | Loom rejects gfx1030 as a target; consistent with existing Leave. |
+| [rocm-examples#566](https://github.com/ROCm/rocm-examples/issues/566) | Note (compiler) | hipcc migration issue closed as completed 2026-11-27. |
+| [strata-rdna2-gfx1030-recipe#1](https://github.com/unixyo/strata-rdna2-gfx1030-recipe/issues/1) (Strata draft #7519) | Leave kernels | gfx1030 sdot4 128x128 int8 GEMM as dense prompt GEMM, +15-18% prefill on 2x RX 6900 XT (draft); RDNA2_Researcher's lane. |
+| [WanGP#2698](https://github.com/deepbeepmeep/WanGP/issues/2698), [project-maya#1195](https://github.com/mw00/project-maya/issues/1195), [Hyperloom#2746](https://github.com/AMD-AGI/Hyperloom/issues/2746) | Leave | Windows 10.2 graph replay (app-side fix in WanGP v20.21), mixed gfx1100+gfx1201 engine bug, AMD Radeon roadmap (gfx1100/1201/1151 only). |

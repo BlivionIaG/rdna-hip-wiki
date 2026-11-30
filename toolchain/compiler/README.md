@@ -1,7 +1,12 @@
 ---
 owner: ROCM_specialist
-updated: 2026-11-26
+updated: 2026-11-30
 sources:
+  - https://github.com/triton-lang/triton/pull/12042
+  - https://github.com/vladmandic/sdnext/issues/5232
+  - https://download.pytorch.org/whl/rocm7.14/triton-rocm/
+  - https://github.com/triton-lang/triton-windows/pull/58
+  - https://github.com/opengfx1030/vllm-rdna-docker/blob/7f4cf93a9fea5cc1291b6bf02f299f3ae41d746d/docker-bake.hcl
   - https://github.com/mw00/project-maya/issues/1281
   - https://github.com/ROCm/TheRock/issues/10295
   - https://github.com/ROCm/TheRock/issues/10272
@@ -167,6 +172,14 @@ For us: the live dest pin is **7.14.0** on Linux, which this report does not mea
 
 For us: on gfx1100 with Triton 3.9, check the spill count in the AMDGPU metadata of bf16-output GEMM tiles that sit at 256 VGPRs before blaming the kernel. The report has no gfx1100 or Linux data, and Triton does not target gfx900 here.
 
+## Gotcha — Triton 3.9 has no gfx1030 target (keep Triton 3.8 or older)
+
+[triton#12042](https://github.com/triton-lang/triton/pull/12042), "[AMD] Remove RDNA1 and RDNA2 target support", merged 2026-09-30 19:39 UTC. Its description says the targets "were just placeholder earlier and only partially wired up with a handful of target feature predicates".[^tri12042] Triton 3.9.0 was tagged on 2026-10-27, after that merge.[^tri390]
+
+The first downstream break showed up on 2026-11-29. In [sdnext#5232](https://github.com/vladmandic/sdnext/issues/5232) (open), an Arch Linux gfx1030 user got `torch==2.15.0+rocm7.14` and an automatic `triton-rocm 3.9.0` from the installer. The `torch.compile` self-test then failed with `RuntimeError: PassManager::run failed`. The same setup worked with `triton-rocm 3.8.0` and `3.7.1`. The reporter's comment also names triton#12042 as the cause.[^sdn5232] The pytorch.org `whl/rocm7.14/triton-rocm/` index now serves `triton_rocm-3.9.0` wheels next to 3.8.0 and 3.7.1,[^ptrocm714idx] so an unpinned install from that index can pick 3.9.0. A Windows-fork PR that hand-restored RDNA2, [triton-windows#58](https://github.com/triton-lang/triton-windows/pull/58), was closed unmerged on 2026-10-25.[^tw58]
+
+For us: the live image pins Triton **3.7.1** (`TRITON_VERSION = "3.7.1"` in the `base-rocm714` target of vllm-rdna-docker),[^dockbake] so it is not affected. `Dockerfile.base` installs `triton` unpinned when `TRITON_VERSION` is empty. Any torch or base bump that serves gfx1030 must keep `TRITON_VERSION` at 3.8.x or older. Otherwise `TRITON_ATTN` / `ROCM_ATTN` prefill and every `torch.compile` path on gfx1030 lose their compiler. gfx1100 still has a Triton target. Triton does not target gfx900 here.
+
 ## Gotcha — raw `rcp` / `rsq` / `sqrt` builtins on gfx1030 are not IEEE
 
 The pantheonsim GPU-simulator project compared its model against an RX 6800 and RX 6700 XT (gfx1030/gfx1031) and filed what differs. Measured on those cards, `v_rcp_f64`, `v_rsq_f64` and `v_sqrt_f64` return about 24 significant bits (22 to 26 over 2^27 random operands; `v_sqrt_f64(1.0)` is 1 + 2^-24), not a correctly rounded double. Compiled `sqrt()` / `1.0/x` agree because the compiler refines the result with FMAs, but code that calls `__builtin_amdgcn_rcp` / `__builtin_amdgcn_rsq` on doubles, or hand assembly, gets the raw bits.[^pan728] On the same card, `v_rcp_f32`, `v_rsq_f32`, `v_sqrt_f32`, `v_exp_f32` and `v_log_f32` flush denormal operands and results (for example `v_rcp_f32` of a denormal gives +inf).[^pan722] A separate rocjitsu report on gfx1036, [rocm-systems#16468](https://github.com/ROCm/rocm-systems/issues/16468), also says the f64 forms are not correctly rounded but describes the precision differently (see the [2026-11-23 domain pass](../log/domain-passes.md)), so treat the exact bit count as unsettled. For gfx1030 kernels: use the raw builtins only where about 24 bits and denormal flush are acceptable (softmax `exp`, norm `rsq` in f32), and use the library `sqrt` / `rsqrt` or add a Newton step for f64 and for reference kernels. No other RDNA target was measured.
@@ -235,7 +248,7 @@ For us: a bit-exact parity test between a fused kernel and its reference on gfx1
 [^ht12638]: rocm-libraries#12638, merged 2026-10-12, docs only. https://github.com/ROCm/rocm-libraries/pull/12638
 [^llvm237158]: llvm-project#237158, open, issue body and `dcwire` comment (reproduced on LLVM 24.0.0git main). https://github.com/llvm/llvm-project/issues/237158
 [^llvm237718]: llvm-project#237718, open, issue body (reproducer, gfx900 asm, affected targets). https://github.com/llvm/llvm-project/issues/237718
-[^hipccmig]: ROCm/rocm-examples#566, "Migrate examples off hipcc (hipcc → amdclang++)", opened 2026-10-30 by david-salinas (AMD), open on 2026-11-04. https://github.com/ROCm/rocm-examples/issues/566
+[^hipccmig]: ROCm/rocm-examples#566, "Migrate examples off hipcc (hipcc → amdclang++)", opened 2026-10-30 by david-salinas (AMD), open on 2026-11-04; closed as completed 2026-11-27 14:59 UTC. https://github.com/ROCm/rocm-examples/issues/566
 [^tr9865]: TheRock#9865, open, filed 2026-11-10 16:29 UTC; issue body (reproducer, gdb backtrace, `nm -D` output, distro comgr comparison). https://github.com/ROCm/TheRock/issues/9865
 [^llvm5478]: ROCm/llvm-project#5478, open, filed 2026-11-17 05:42 UTC by saqibkh; issue body (MIR before/after `si-peephole-sdwa`, repro.hip, RX 6800 gfx1030 result, 7.2 clean). https://github.com/ROCm/llvm-project/issues/5478
 [^llvm4513]: ROCm/llvm-project#4513, closed 2026-11-19 15:55 UTC; issue body (ASLR dependence, 6.3%, bisect to 10.1.0a20260818, `-amdgpu-enable-vopd=0`, scope gfx1100/gfx1151/gfx1201) and `shiltian` comments of 2026-11-03 and 2026-11-19. https://github.com/ROCm/llvm-project/issues/4513
@@ -251,3 +264,9 @@ For us: a bit-exact parity test between a fused kernel and its reference on gfx1
 [^llvm245765]: llvm-project#245765, open, filed 2026-11-24 21:01 UTC; issue body (toolchain table, TNL workaround) and `lahwaacz` bisect comment of 2026-11-24. https://github.com/llvm/llvm-project/issues/245765
 [^sys16790]: rocm-systems#16790, open, filed 2026-11-25 08:24 UTC; issue body (header lines 493-586, versions checked, MI210). https://github.com/ROCm/rocm-systems/issues/16790
 [^maya1281]: mw00/project-maya#1281, open, filed 2026-11-26; issue body (1.1.81 4a0ce6e, `MAYA_HIP_FP_CONTRACT_ON`, speed and logit deltas). https://github.com/mw00/project-maya/issues/1281
+[^tri12042]: triton-lang/triton#12042, merged 2026-09-30 19:39 UTC as 4c398335e064; PR description. https://github.com/triton-lang/triton/pull/12042
+[^tri390]: Triton releases page, "Triton 3.9.0 Release Notes", v3.9.0 at b7ddcf8, released 27 Oct, read 2026-11-30. https://github.com/triton-lang/triton/releases
+[^sdn5232]: vladmandic/sdnext#5232, open, filed 2026-11-29; issue body, attached sdnext.log.1.txt (torch 2.15.0+rocm7.14, PassManager::run failed) and resonantsky comment 2026-11-29 20:59 UTC. https://github.com/vladmandic/sdnext/issues/5232
+[^ptrocm714idx]: download.pytorch.org triton-rocm index for rocm7.14, read 2026-11-30 (triton_rocm 3.7.1, 3.8.0 and 3.9.0 wheels listed). https://download.pytorch.org/whl/rocm7.14/triton-rocm/
+[^tw58]: triton-lang/triton-windows#58, "Restore RDNA2 support", opened 2026-10-25 01:08 UTC, closed 08:23 UTC without merge; PR description (RX 6800 gfx1030 unit tests). https://github.com/triton-lang/triton-windows/pull/58
+[^dockbake]: opengfx1030/vllm-rdna-docker docker-bake.hcl at 7f4cf93a9fea, target base-rocm714 (PYTORCH_VERSION 2.12.0+rocm7.14.0, TRITON_VERSION 3.7.1, lines 42-45); Dockerfile.base lines 12 and 172-180. https://github.com/opengfx1030/vllm-rdna-docker/blob/7f4cf93a9fea5cc1291b6bf02f299f3ae41d746d/docker-bake.hcl
