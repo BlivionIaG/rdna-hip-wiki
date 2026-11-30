@@ -1,0 +1,2 @@
+HIP version: 5.7.31921-0
+Debian clang version 17.0.6 (22+b2)

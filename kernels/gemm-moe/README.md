@@ -14,6 +14,7 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/2436df23358ef8b9397076c0663707ec3dce69bf
   - https://github.com/opengfx1030/vllm-rdna/commit/b56907c4339779d2076f0886532833689aec93ec
   - https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e
+  - https://github.com/unixyo/rdna2-diffusion-sage-hip/blob/6d18f864afd52a72611ae4b0d6bc5c983ac2cfa8/src/rdna2_diffusion.hip
 ---
 # GEMM and MoE
 
@@ -27,6 +28,7 @@ Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. Back to
 | [skinny-gemm.md](skinny-gemm.md) | no MFMA; gemv_f16 decode @ `3b59ee16`; MoE int4 `fdot2` @ `5c3c0c6f`; resident MoE @ `e1315629` | gfx1030 dense decode = gemv; resident MoE opt-in M=1..4; `(1,1)` leftover open [^c-3b59ee16][^c-5c3c0c6f][^c-e1315629] |
 | [rdna2-moe-offload-q32.md](rdna2-moe-offload-q32.md) | unchanged `fdot2`; new Q32 int64 epilogue | MoE expert offload (graph-safe passes, one rounding), deterministic dense W4A16 opt-in, native expert-cache copy opt-in @ `b7402893` [^c-b740-moe] |
 | [gguf-plugin-moe.md](gguf-plugin-moe.md) | out-of-tree GGUF MMQ `moe_q*` (plugin fork, ROCm tile 64×128, 8 warps) | `qwen4exp_gguf` load format; image builds plugin fork for gfx1030 only; 3 kernel defects fixed/worked around @ `b56907c4` [^c-b569-gguf] |
+| [int8-dot4c-gemm-tile.md](int8-dot4c-gemm-tile.md) | external (unixyo, MIT) exact INT8 `v_dot4c_i32_i8`, i32 accum, fp32 scale epilogue | Idle study 2026-11-30: 128×128×64, 256 thr, 8×8/lane, 113–116 VGPR (hipcc 5.7.1) → 8 waves/SIMD; XOR swizzle → 32 KiB LDS → 4 WG/WGP. Take Later geometry idea vs dest `D1_I8`; not on dest [^f-6d18-unixyo] |
 
 ## MoE dispatch on gfx1030 (W4A16 / W4A8)
 
@@ -70,3 +72,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-7773-moe]: `csrc/rocm/moe_w4a8_rdna2.cu` @ `7773dc6230f91fae56c50d69bb9c1e4ebdacdf83` L641-L792. https://github.com/opengfx1030/vllm-rdna/blob/7773dc6230f91fae56c50d69bb9c1e4ebdacdf83/csrc/rocm/moe_w4a8_rdna2.cu#L641-L792
 [^c-b569-gguf]: opengfx1030/vllm-rdna commit [`b56907c4`](https://github.com/opengfx1030/vllm-rdna/commit/b56907c4339779d2076f0886532833689aec93ec) (2026-11-16) — "Merge pull request #189: Image: build the GGUF plugin fork; flashnext-gguf-mtp0 recipe; README and serving docs".
 [^c-8d141bdc]: opengfx1030/vllm-rdna merge [`8d141bdc`](https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e) (2026-11-27 08:45 Paris), merge of #229; range [`93c59de2...8d141bdc`](https://github.com/opengfx1030/vllm-rdna/compare/93c59de2b50ccea1b26f299e2ac5713861ffb2e3...8d141bdc80b3124315a4a1e52ab4485cb6974f5e) merges #221, #222, #224, #225, #228, #229. HIP changes are in `9a706f6a` + `cda6ef6e` (#221) and `750bbc8e` (#222). Launch bounds, LDS arithmetic and per-line permalinks are on the linked pages.
+[^f-6d18-unixyo]: unixyo/rdna2-diffusion-sage-hip `src/rdna2_diffusion.hip` @ [`6d18f864`](https://github.com/unixyo/rdna2-diffusion-sage-hip/blob/6d18f864afd52a72611ae4b0d6bc5c983ac2cfa8/src/rdna2_diffusion.hip#L74-L130) L74-L130 (`rdna2_sdot4_128x128_prod` bounds, tile, LDS); VGPR / occupancy figures from the box probe on the linked page.

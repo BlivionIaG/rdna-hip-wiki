@@ -1,0 +1,30 @@
+void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 1, false>
+    {'v_dot4c_i32_i8_e32': 64, 'ds_read_b128': 4, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 41, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 2, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 43, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 4, true>
+    {'v_dot4c_i32_i8_e32': 256, 'ds_read_b128': 16, 'ds_write2st64_b32': 16, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 47, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 4, true>
+    {'v_dot4c_i32_i8_e32': 256, 'ds_read_b128': 16, 'ds_write2st64_b32': 16, 'global_load_dwordx4': 8, 's_barrier': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 52} other ds: {}
+void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 2, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 48} other ds: {}
+void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 1, false>
+    {'v_dot4c_i32_i8_e32': 64, 'ds_read_b128': 4, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 46} other ds: {}
+void rdna2_sdot4_wide_v4<false, false, false, false, 256, 128, 4, true>
+    {'v_dot4c_i32_i8_e32': 256, 'ds_read_b128': 16, 'ds_write2st64_b32': 12, 'global_load_dwordx4': 6, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 64, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_wide_v4<false, false, false, false, 256, 128, 2, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 4, 'ds_write2st64_b32': 8, 'global_load_dwordx4': 6, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 42, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_wide_v4<false, false, false, false, 128, 256, 4, true>
+    {'v_dot4c_i32_i8_e32': 256, 'ds_read_b128': 16, 'ds_write2st64_b32': 12, 'global_load_dwordx4': 6, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 64, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_wide_v4<false, false, false, false, 128, 256, 2, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 4, 'ds_write2st64_b32': 8, 'global_load_dwordx4': 6, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 42, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_wide_v4<false, false, false, false, 256, 256, 4, true>
+    {'v_dot4c_i32_i8_e32': 256, 'ds_read_b128': 16, 'ds_write2st64_b32': 8, 'global_load_dwordx4': 4, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 99, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 0, true>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2st64_b32': 16, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 35, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 1, true>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2st64_b32': 16, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 34, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 0, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 36, 's_waitcnt_vscnt': 4} other ds: {}
+void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 1, false>
+    {'v_dot4c_i32_i8_e32': 128, 'ds_read_b128': 8, 'ds_write2_b32': 3, 'ds_write2st64_b32': 13, 'global_load_dwordx4': 8, 's_barrier': 2, 'buffer_gl0_inv': 2, 'v_mul_f32_e32': 258, 's_waitcnt': 34, 's_waitcnt_vscnt': 4} other ds: {}

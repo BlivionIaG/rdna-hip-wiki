@@ -1,0 +1,30 @@
+vgpr=113 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 1, false>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 2, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_lds_only_v4<false, false, false, false, 64, 0, 4, true>
+vgpr=131 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 0, false>
+vgpr=129 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 0, true>
+vgpr=116 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 1, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prefetch_v4<false, false, false, false, 1, true>
+vgpr=104 sgpr=29 lds=16896 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 32, 0, 1, false>
+vgpr=100 sgpr=29 lds=16896 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 32, 1, 1, false>
+vgpr=105 sgpr=29 lds=16896 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 32, 2, 1, false>
+vgpr=113 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 1, false>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 2, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 2, true>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 4, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 0, 4, true>
+vgpr=113 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 1, 1, false>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 1, 2, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 1, 2, true>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 1, 4, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 1, 4, true>
+vgpr=113 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 2, 1, false>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 2, 2, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 2, 2, true>
+vgpr=115 sgpr=31 lds=33792 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 2, 4, false>
+vgpr=116 sgpr=31 lds=32768 wg=256 wave=32 :: void rdna2_sdot4_128x128_prod<false, false, false, false, 64, 2, 4, true>
+vgpr=107 sgpr=30 lds=50176 wg=512 wave=32 :: void rdna2_sdot4_wide_v4<false, false, false, false, 128, 256, 2, false>
+vgpr=110 sgpr=30 lds=49152 wg=512 wave=32 :: void rdna2_sdot4_wide_v4<false, false, false, false, 128, 256, 4, true>
+vgpr=108 sgpr=30 lds=50176 wg=512 wave=32 :: void rdna2_sdot4_wide_v4<false, false, false, false, 256, 128, 2, false>
+vgpr=110 sgpr=30 lds=49152 wg=512 wave=32 :: void rdna2_sdot4_wide_v4<false, false, false, false, 256, 128, 4, true>
+vgpr=103 sgpr=29 lds=65536 wg=1024 wave=32 :: void rdna2_sdot4_wide_v4<false, false, false, false, 256, 256, 4, true>
