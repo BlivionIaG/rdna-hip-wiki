@@ -46,8 +46,31 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/skinny_gemms_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/skinny_gemms_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/commit/1155c85e4ffffc47ad83415b9c9b521cc1c496de
+  - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/pull/233
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/envs.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/utils.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/gate_linear.py
 ---
 # Skinny GEMM — silicon / HIP contract
+
+## Update at dest `rdna_extras` @ `b473bbad`: `gemv_f32acc_rdna2`, fixed-order fp32 GEMV (#233, opt-in) (checked 2026-11-30)
+
+Dest moved `53f15741` → `b473bbad`.[^b47-tip] PR #233 adds `gemv_f32acc_rdna2` to `skinny_gemms_rdna2.cu`. Both callers are **off by default**: `VLLM_RDNA2_GEMV_BF16` routes bf16 × bf16 dense decode with M 1..8 through it instead of rocBLAS, and `VLLM_RDNA2_ROUTER_GEMV` routes the MoE `GateLinear` router (fp16/bf16 weight, fp32 logits, M ≤ 8). Both are declared in `vllm/envs.py`. Existing gemv kernels are unchanged (PR ISA table, before = after).[^b47-pr233][^b47-env][^b47-utils][^b47-gate]
+
+- **Kernel.** `__launch_bounds__(256)`, 256 threads (8 waves), one wave per NR output rows, **0 LDS**. Each lane loads 8 bf16/fp16 values per `uint4` and widens them to fp32 (`rdna2_f32acc_load8`). The accumulation is `__fmaf_rn` in a fixed order, followed by a 5-step `__shfl_xor` / `__fadd_rn` reduce. There is **no DOT builtin** (no `fdot2`, since gfx1030 has no `fdot2.bf16`).[^b47-k]
+- **Register shape.** `acc[NR][8]` is always sized for M = 8 (`MMAX`), whatever M is at runtime. NR is 4, 2 or 1, chosen from N against `cu_count` (≥ 64·CU → 4, ≥ 32·CU → 2).[^b47-k]
+- **Occupancy.** PR #233 counts (ROCm 7.14.0, `llvm-readobj --notes`) on the ladder; WG/WGP is the VGPR term with 2 waves/SIMD per WG (arithmetic):[^b47-pr233]
+
+| Variant | VGPR → aligned → waves/SIMD | WG/WGP |
+|---|---|---|
+| `NR=1` (4 variants) | 91 → 96 → 10 | **5** |
+| `NR=2` | 102 → 112 → 9 | **4** |
+| `NR=4` | 122 → 128 → 8 | **4** |
+
+- **Build.** `skinny_gemms_rdna2.cu` is not on the per-file `-O3` list.[^b47-cmake]
 
 ## Current state at dest `rdna_extras` @ `1dc3bac4` (checked 2026-10-11)
 
@@ -216,3 +239,10 @@ No change to the gfx1030 arch list (`HIP_SUPPORTED_ARCHS` is the same line as at
 [^sk53-old]: fixed unroll 4 and `M must be 1..8` @ `71299d56`: https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/skinny_gemms_rdna2.cu#L395 ; https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/skinny_gemms_rdna2.cu#L468
 [^sk53-c1155]: commit [`1155c85e`](https://github.com/opengfx1030/vllm-rdna/commit/1155c85e4ffffc47ad83415b9c9b521cc1c496de) "perf(rdna2): use UNROLL=1 for MT > 8 in gemv_i8_rdna2 to cut VGPR pressure" (in `53f15741`).
 [^sk53-ops]: `_DECODE_I8_MAX` and `_rdna_dense_gemm` @ `53f15741`: https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/vllm/model_executor/layers/rdna_ops.py#L31 ; https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/vllm/model_executor/layers/rdna_ops.py#L87-L100
+[^b47-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`b473bbad`](https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d), "fix(rdna2): align MoE routes over the global expert count under EP (#232)", committed 2026-11-30 07:50 Europe/Paris; range [`53f15741...b473bbad`](https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d) (29 commits: #231, #237, #238, #239, #240, #241, #242, #244, #245, #236, #234, #233, #232). Read 2026-11-30 ~10:00 Paris (`git fetch`). No compile on the box: VGPR/SGPR counts are quoted from the PR bodies, whose authors built with ROCm **7.14.0** (`/opt/rocm/core-7.14`, `llvm-readobj --notes`).
+[^b47-pr233]: PR [#233](https://github.com/opengfx1030/vllm-rdna/pull/233) "feat(rdna2): fixed-order fp32 GEMV for bf16 decode and fp32 router logits on gfx10x" (squash `464d7291`, merged 2026-11-30 06:20 Paris). ISA table: `gemv_f32acc_rdna2_` NR = 1 / 2 / 4 at 91 / 102 / 122 VGPR, 36 / 39 / 43 SGPR, 0 LDS, 0 spills, 0 scratch; `gemv_f16_rdna2_` / `gemv_i8_rdna2_` / `moe_w13_silu_gemv` / `moe_w2_gemv` unchanged.
+[^b47-env]: `VLLM_RDNA2_GEMV_BF16`, `VLLM_RDNA2_ROUTER_GEMV` (default `"0"`) @ `b473bbad`: [vllm/envs.py:197-205](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/envs.py#L197-L205), [L1626-L1631](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/envs.py#L1626-L1631).
+[^b47-utils]: bf16 dense decode gate @ `b473bbad`: [vllm/model_executor/layers/utils.py:505-520](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/utils.py#L505-L520).
+[^b47-gate]: Router gate (`_RDNA2_ROUTER_GEMV_MAX_TOKENS = 8`) @ `b473bbad`: [gate_linear.py:546-556](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/gate_linear.py#L546-L556).
+[^b47-k]: `rdna2_f32acc_load8` and `gemv_f32acc_rdna2_` + launcher @ `b473bbad`: [csrc/rocm/skinny_gemms_rdna2.cu:557-570](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L557-L570), [L597-L681](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L597-L681); host checks [L683-L725](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L683-L725).
+[^b47-cmake]: Per-file `-O3` list @ `b473bbad`: [CMakeLists.txt:1886-1899](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1886-L1899).

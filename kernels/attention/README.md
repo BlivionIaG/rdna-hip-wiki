@@ -2,6 +2,7 @@
 title: "Attention"
 sources:
   - https://github.com/vllm-project/vllm/commit/49fb2ee3481246ce88224220442c6ef30f88b209
+  - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
 ---
 # Attention
 
@@ -12,8 +13,8 @@ Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, ind
 | [mla-sparse.md](mla-sparse.md) | scalar fp32 FMA | Decode + prefill HIP in `rdna/dsv4/sparse_mla_decode.cu` at `1dc3bac4`; DSv4 selects it when the ops are built |
 | [lightning-indexer.md](lightning-indexer.md) | `fdot2` at `1dc3bac4` (scalar half FMA at `9a344444`) | `rdna/dsv4/indexer_mqa_logits.cu` decode + prefill at `1dc3bac4` |
 | [sage-qk.md](sage-qk.md) | QK `sdot4`, PV `fdot2` | Spec |
-| [kv-int4-fp16-block.md](kv-int4-fp16-block.md) | INT4+FP16 scale → FP32 unpack → FP16 LDS → QK `fdot2`, PV FP32 FMA | Opt-in at `2d461709` (#138); FA + non-mono QSA readers |
-| [kv-int8.md](kv-int8.md) | i8 load + cvt → `fdot2` | Kernels built, not wired at `1dc3bac4` (RDNA_ATTN accepts auto/float16 KV only) |
+| [kv-int4-fp16-block.md](kv-int4-fp16-block.md) | INT4+FP16 scale → FP32 unpack → FP16 LDS → QK `fdot2`, PV FP32 FMA | Opt-in at `2d461709` (#138); FA + non-mono QSA readers Update @ `b473bbad`: **v2 replaces v1 with no flag** for `int4_fp16_block` users (half2(scale, min), 80/160 B records, Wave32 RHT on K default on via `VLLM_RDNA_INT4_KV_RHT`); `vector8` decode now the 128-thr register kernel (10/9 WG/WGP, VGPR-bound; was LDS-bound 3). [^c-b473bbad] |
+| [kv-int8.md](kv-int8.md) | i8 load + cvt → `fdot2` | *Historical:* kernels built, not wired at `1dc3bac4` (RDNA_ATTN accepted auto/float16 KV only). Update @ `b473bbad`: new opt-in `int8_fp16_block` cache (#238): RDNA_ATTN decode/prefill QK via `sdot4` (PV fp32 FMA), 128-thr decode 5,544/5,704 B LDS, 10/8 WG/WGP; QSA `auto` int8 path dequantizes to half → `fdot2`. [^c-b473bbad] |
 | [triton-attention-gfx1030.md](triton-attention-gfx1030.md) | stock Triton attention baseline + ISA map | Baseline evidence @ vLLM `49fb2ee`, not tuning. FP16 only [^c-49fb2ee] |
 
 ## Sources
@@ -21,3 +22,4 @@ Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, ind
 Index rows summarise the linked pages; each page carries its own footnoted primary sources. Footnotes below back the diagram and any claim made on this index itself.
 
 [^c-49fb2ee]: vllm-project/vllm commit [`49fb2ee`](https://github.com/vllm-project/vllm/commit/49fb2ee3481246ce88224220442c6ef30f88b209) (2026-08-17) — "\[ROCm\]\[CI\] add Aiter ops tests (#52208)".
+[^c-b473bbad]: opengfx1030/vllm-rdna `rdna_extras` head [`b473bbad`](https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d) (2026-11-30 07:50 Paris, #232); range [`53f15741...b473bbad`](https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d) (29 commits). Launch bounds, LDS arithmetic, PR-quoted ROCm 7.14.0 VGPR counts and per-line permalinks are on the linked pages.
