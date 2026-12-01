@@ -1,0 +1,40 @@
+--- a/src/kernels/gguf_gemm.h	2026-12-01 14:50:12.924937876 +0100
++++ b/src/kernels/gguf_gemm.h	2026-12-01 14:52:43.030412102 +0100
+@@ -509,7 +509,7 @@
+     }
+ }
+ 
+-__global__ void kernel_gguf_backward_dx(
++__global__ __launch_bounds__(32) void kernel_gguf_backward_dx(
+     const void*  __restrict__ weight_blocks,
+     const float* __restrict__ grad_dy,
+     float*       __restrict__ grad_dx,
+@@ -543,7 +543,7 @@
+ #endif
+ }
+ 
+-__global__ void kernel_gguf_q4_K_backward_dx_dp4a(
++__global__ __launch_bounds__(32) void kernel_gguf_q4_K_backward_dx_dp4a(
+     const block_q4_K* __restrict__ weight_super_blocks,
+     const float*      __restrict__ grad_dy,
+     float*            __restrict__ grad_dx,
+@@ -568,7 +568,7 @@
+ #endif
+ }
+ 
+-__global__ void kernel_gguf_iq3_xxs_backward_dx_fdot2(
++__global__ __launch_bounds__(32) void kernel_gguf_iq3_xxs_backward_dx_fdot2(
+     const block_iq3_xxs* __restrict__ weight_super_blocks,
+     const float*         __restrict__ grad_dy,
+     float*               __restrict__ grad_dx,
+--- a/src/quant/quantize.h	2026-12-01 14:50:12.924937876 +0100
++++ b/src/quant/quantize.h	2026-12-01 14:52:43.030412102 +0100
+@@ -341,7 +341,7 @@
+     }
+ }
+ 
+-__global__ void kernel_gguf_iq1_s_backward_dx_dp4a(
++__global__ __launch_bounds__(32) void kernel_gguf_iq1_s_backward_dx_dp4a(
+     const block_iq1_s* __restrict__ weight_super_blocks,
+     const float*       __restrict__ grad_dy,
+     float*             __restrict__ grad_dx,

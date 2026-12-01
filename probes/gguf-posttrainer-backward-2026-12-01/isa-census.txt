@@ -1,0 +1,113 @@
+_Z24kernel_gguf_forward_dp4aPKvPK10block_q8_1Pfiiii
+  global_load_dword            1
+  global_load_dwordx2          1
+  global_load_dwordx4          7
+  global_load_ushort           2
+  global_store_dword           1
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_dot4c_i32_i8_e32           16
+_Z29kernel_gguf_q4_K_forward_dp4aPK10block_q4_KPK10block_q8_1Pfiii
+  global_load_dwordx4          29
+  global_store_dword           1
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_dot4c_i32_i8_e32           64
+_Z33kernel_gguf_iq3_xxs_forward_fdot2PK13block_iq3_xxsPKfPfiii
+  global_load_dword            33
+  global_load_dwordx2          1
+  global_load_dwordx4          8
+  global_load_ushort           1
+  global_store_dword           1
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_cvt_f16_f32_e32            32
+  v_dot2c_f32_f16_e32          16
+_Z23kernel_gguf_backward_dxPKvPKfPfiiibb
+  buffer_load_dword            92
+  buffer_store_byte            18
+  buffer_store_byte_d16_hi     5
+  buffer_store_dword           190
+  buffer_store_short           18
+  global_load_dword            5
+  global_load_dwordx4          15
+  global_load_ushort           10
+  global_store_dwordx4         16
+  s_load_dword                 2
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_cvt_f16_f32_e32            2
+  v_dot2c_f32_f16_e32          8
+  v_dot4c_i32_i8_e32           8
+_Z33kernel_gguf_q4_K_backward_dx_dp4aPK10block_q4_KPKfPfiii
+  buffer_load_dword            48
+  buffer_store_dword           104
+  global_load_dword            8
+  global_load_dwordx4          8
+  global_load_ubyte            20
+  global_store_dwordx4         8
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_dot4c_i32_i8_e32           8
+_Z37kernel_gguf_iq3_xxs_backward_dx_fdot2PK13block_iq3_xxsPKfPfiii
+  global_load_dword            68
+  global_load_dwordx2          2
+  global_load_ushort           2
+  global_store_dwordx4         8
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_cvt_f16_f32_e32            2
+  v_dot2c_f32_f16_e32          32
+_Z25kernel_lora_forward_fdot2PKfS0_S0_PfS1_iiiif
+  buffer_gl0_inv               1
+  global_load_dword            5
+  global_load_dwordx2          4
+  global_store_dword           2
+  s_load_dword                 2
+  s_load_dwordx2               1
+  s_load_dwordx4               3
+  v_cvt_f16_f32_e32            8
+  v_dot2c_f32_f16_e32          2
+_Z32kernel_lora_backward_dh_dx_fdot2PKfS0_S0_PfS1_iiiif
+  buffer_gl0_inv               1
+  global_load_dword            8
+  global_load_dwordx2          1
+  global_store_dword           2
+  s_load_dword                 4
+  s_load_dwordx2               4
+  s_load_dwordx4               2
+  v_cvt_f16_f32_e32            8
+  v_dot2c_f32_f16_e32          2
+_Z32kernel_lora_backward_db_da_fdot2PKfS0_S0_S0_PfS1_iiiif
+  global_load_dword            14
+  global_store_dword           2
+  s_load_dword                 2
+  s_load_dwordx2               2
+  s_load_dwordx4               3
+  v_cvt_f16_f32_e32            8
+  v_dot2c_f32_f16_e32          2
+_Z30kernel_gguf_iq1_s_forward_dp4aPK11block_iq1_sPK10block_q8_1Pfiii
+  global_load_dword            2
+  global_load_dwordx4          2
+  global_load_ushort           2
+  global_store_dword           1
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_dot4c_i32_i8_e32           8
+_Z34kernel_gguf_iq1_s_backward_dx_dp4aPK11block_iq1_sPKfPfiii
+  buffer_load_dword            18
+  buffer_store_dword           34
+  global_load_dword            8
+  global_load_ushort           8
+  global_store_dwordx4         8
+  s_load_dword                 1
+  s_load_dwordx2               1
+  s_load_dwordx4               2
+  v_dot4c_i32_i8_e32           32
+wave32 kernels: 56 / WGP-mode kernels: 56 / total kernels: 56

@@ -7,6 +7,7 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0
   - https://github.com/opengfx1030/vllm-rdna/blob/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0/csrc/rocm/w4a8_sdot4_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0/csrc/rocm/fa_rdna2.cu
+  - https://github.com/fgroo/rdna2-gguf-posttrainer/blob/0bf35bc07ab8f79714d771cb9f9f1df2007bbf06/src/kernels/gguf_gemm.h
 ---
 # sdot4 explore — which kernels actually use it
 
@@ -15,6 +16,8 @@ Explore list, not a land-now ticket. Occupancy leftover is **FA prefill `(N, 1)`
 `V_DOT4_I32_I8` / `__builtin_amdgcn_sdot4` is 4×i8 → i32. GPUOpen RDNA2: IU8 **512** ops/clk/CU vs packed FP16 **256**. That 2× only shows up when **both** operands are integer i8 **and** the kernel is compute-bound.[^isa][^gpuopen]
 
 `V_DOT8_I32_I4` / `sdot8` is 8×i4 → i32 (IU4 **1024**). **W4A4 integer only.** See [w4a4.md](../../engine/quant-formats/w4a4.md).[^isa][^gpuopen]
+
+See also: [gguf-posttrainer-backward.md](gguf-posttrainer-backward.md). It covers an external frozen-GGUF trainer that runs the **transposed** backward Wᵀ·dy on `sdot4` by re-quantizing `dy·d_w` to int8 per group of 4 output rows and reducing along N. It is an idle study and is not on dest.[^f-0bf3-posttrainer-bwd]
 
 ## Yes — explore
 
@@ -63,3 +66,4 @@ Reuse the existing W8A8 INT8 and Sage cards (spec / Todo). W4A8 `sdot4` **landed
 [^c-3a0786ea]: opengfx1030/vllm-rdna commit [`3a0786ea`](https://github.com/opengfx1030/vllm-rdna/commit/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0) (2026-09-30) — "merge(rdna2): land w4a8-wiring onto rdna_extras (W4A8 opt-in; W4A16 default unchanged)".
 [^f-3a0786ea-w4a8-sdot4-rdna2-cu]: opengfx1030/vllm-rdna `csrc/rocm/w4a8_sdot4_rdna2.cu` @ [`3a0786ea`](https://github.com/opengfx1030/vllm-rdna/blob/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0/csrc/rocm/w4a8_sdot4_rdna2.cu).
 [^f-3a0786ea-fa-rdna2-cu]: opengfx1030/vllm-rdna `csrc/rocm/fa_rdna2.cu` @ [`3a0786ea`](https://github.com/opengfx1030/vllm-rdna/blob/3a0786eaa70f37890b729ff4943e5cc9a0cb68c0/csrc/rocm/fa_rdna2.cu).
+[^f-0bf3-posttrainer-bwd]: fgroo/rdna2-gguf-posttrainer `src/kernels/gguf_gemm.h` @ [`0bf35bc0`](https://github.com/fgroo/rdna2-gguf-posttrainer/blob/0bf35bc07ab8f79714d771cb9f9f1df2007bbf06/src/kernels/gguf_gemm.h#L254-L324) L254-L324 (`backward_gguf_dx_dp4a_tile`: `pack_int8x4` of 4 dy values and of each weight column, `rocm_dp4a(packed_dy, packed_w_col, 0)`).

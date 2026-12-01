@@ -13,6 +13,7 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/f419d8d6c037003cc21c64e9a105f3fe9d06abe2
   - https://github.com/opengfx1030/vllm-rdna/commit/b74028935393d1e21f73f80f65f506c9ea4639af
   - https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e
+  - https://github.com/fgroo/rdna2-gguf-posttrainer/blob/0bf35bc07ab8f79714d771cb9f9f1df2007bbf06/src/kernels/gguf_gemm.h
 ---
 # Quant formats
 
@@ -35,6 +36,7 @@ Weight/activation format contracts: pack, dequant, which DOT. Back to the [kerne
 | [rocmfpx.md](rocmfpx.md) | codebook10 `perm` → i8 → `sdot4` | Later. llama.cpp GGUF, not a vLLM port |
 | [rdna-hint-flex.md](rdna-hint-flex.md) | per-row INT2/4/8 + block (lo, step) → `fdot2` (F16) or `sdot4` (I8) | **Live, opt-in format** @ `b7402893`: F16 GEMV decode, dequant + rocBLAS prefill default, fused GEMM and I8 prefill opt-in / op-only, routed experts [^c-b740-hf] |
 | [exl3.md](exl3.md) | trellis state → 3-inst → `fdot2` | Later. mul1 + K=1..8 + `exl3_project_rdna2` @ `30b0bd4e`; cb 0/1/2 all dispatch at `1dc3bac4`; decode-once v3 GEMM (`__launch_bounds__(128)`, gfx103x, bits 3/4/6, M ≤ 64) @ `c2cbf004` / `0835e3cb` / `f419d8d6`, unchanged at `64d59b89`. Occupancy + W4 first [^c-30b0bd4e][^f-30b0bd4e-exl3-dot2-dense-cu][^qtip][^c-c2cbf004] |
+| [gguf-posttrainer-backward.md](gguf-posttrainer-backward.md) | external (fgroo, MIT) frozen-GGUF trainer: Q8_0/Q4_0/Q4_K/IQ1_S int8 `sdot4` (v_dot4c) fwd + transposed dX with per-4-row int8 dy re-quant; IQ3_XXS and LoRA `fdot2` | Idle study 2026-12-01: 32-thr (1-wave) WGs, no LDS; backward dX 56–60 VGPR but 272–304 B/lane private arrays (hipcc 5.7.1), register-resident = 183/250 VGPR → 5/4 waves; IQ1_S 128-VGPR cap + 34 spills without `__launch_bounds__(32)`. Not on dest [^f-0bf3-posttrainer] |
 
 Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdot4`).
 
@@ -52,3 +54,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-c2cbf004]: opengfx1030/vllm-rdna commit [`c2cbf004`](https://github.com/opengfx1030/vllm-rdna/commit/c2cbf004772c2fa10f71e9858f98080e102107af) (2026-10-09) — "perf(rdna2): EXL3 decode-once GEMM for decode and MTP verify batches"; bits 6 added in [`0835e3cb`](https://github.com/opengfx1030/vllm-rdna/commit/0835e3cbf57de062b09fbf6a4a804abaf6db71cb), tile-word prefetch in [`f419d8d6`](https://github.com/opengfx1030/vllm-rdna/commit/f419d8d6c037003cc21c64e9a105f3fe9d06abe2).
 [^c-b740-hf]: dest tip [`b7402893`](https://github.com/opengfx1030/vllm-rdna/commit/b74028935393d1e21f73f80f65f506c9ea4639af); new file `csrc/rocm/rdna_hint_flex_rdna2.cu` in [`8015ea48...b7402893`](https://github.com/opengfx1030/vllm-rdna/compare/8015ea485b7f6c0298d8f98ce6e824ce1c444c45...b74028935393d1e21f73f80f65f506c9ea4639af).
 [^c-8d141bdc]: opengfx1030/vllm-rdna merge [`8d141bdc`](https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e) (2026-11-27 08:45 Paris), merge of #229; range [`93c59de2...8d141bdc`](https://github.com/opengfx1030/vllm-rdna/compare/93c59de2b50ccea1b26f299e2ac5713861ffb2e3...8d141bdc80b3124315a4a1e52ab4485cb6974f5e) merges #221, #222, #224, #225, #228, #229. HIP changes are in `9a706f6a` + `cda6ef6e` (#221) and `750bbc8e` (#222). Launch bounds, LDS arithmetic and per-line permalinks are on the linked pages.
+[^f-0bf3-posttrainer]: fgroo/rdna2-gguf-posttrainer `src/kernels/gguf_gemm.h` @ [`0bf35bc0`](https://github.com/fgroo/rdna2-gguf-posttrainer/blob/0bf35bc07ab8f79714d771cb9f9f1df2007bbf06/src/kernels/gguf_gemm.h#L254-L324) L254-L324 (`backward_gguf_dx_dp4a_tile`); VGPR / scratch / occupancy figures from the box probe on the linked page.

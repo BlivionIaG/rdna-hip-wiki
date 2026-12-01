@@ -1,0 +1,72 @@
+== resusage-base.txt
+kernel | VGPR | SGPR | scratch B/lane | VGPR spill | LDS B | waves/SIMD
+kernel_quantize_fp32_to_q8_1 | 35 | 11 | 0 | 0 | 0 | 16
+kernel_gguf_forward_dp4a | 26 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_q4_K_forward_dp4a | 58 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_forward_fdot2 | 41 | 22 | 0 | 0 | 0 | 16
+kernel_gguf_backward_dx | 56 | 20 | 304 | 0 | 0 | 16
+kernel_gguf_q4_K_backward_dx_dp4a | 60 | 20 | 272 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_backward_dx_fdot2 | 64 | 17 | 0 | 0 | 0 | 16
+kernel_lora_forward_fdot2 | 18 | 28 | 0 | 0 | 0 | 16
+kernel_lora_backward_dh_dx_fdot2 | 14 | 38 | 0 | 0 | 0 | 16
+kernel_lora_backward_db_da_fdot2 | 18 | 24 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2 | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2_residual | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dx_fdot2 | 14 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dw_db_fdot2 | 18 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_forward_dp4a | 57 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_backward_dx_dp4a | 128 | 86 | 76 | 34 | 0 | 8
+== resusage-v1-unroll-full.txt
+kernel | VGPR | SGPR | scratch B/lane | VGPR spill | LDS B | waves/SIMD
+kernel_quantize_fp32_to_q8_1 | 35 | 11 | 0 | 0 | 0 | 16
+kernel_gguf_forward_dp4a | 26 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_q4_K_forward_dp4a | 58 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_forward_fdot2 | 41 | 22 | 0 | 0 | 0 | 16
+kernel_gguf_backward_dx | 128 | 26 | 216 | 275 | 0 | 8
+kernel_gguf_q4_K_backward_dx_dp4a | 128 | 26 | 412 | 185 | 0 | 8
+kernel_gguf_iq3_xxs_backward_dx_fdot2 | 64 | 17 | 0 | 0 | 0 | 16
+kernel_lora_forward_fdot2 | 18 | 28 | 0 | 0 | 0 | 16
+kernel_lora_backward_dh_dx_fdot2 | 14 | 38 | 0 | 0 | 0 | 16
+kernel_lora_backward_db_da_fdot2 | 18 | 24 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2 | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2_residual | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dx_fdot2 | 14 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dw_db_fdot2 | 18 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_forward_dp4a | 57 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_backward_dx_dp4a | 128 | 86 | 76 | 34 | 0 | 8
+== resusage-v2-launch-bounds-32.txt
+kernel | VGPR | SGPR | scratch B/lane | VGPR spill | LDS B | waves/SIMD
+kernel_quantize_fp32_to_q8_1 | 35 | 11 | 0 | 0 | 0 | 16
+kernel_gguf_forward_dp4a | 26 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_q4_K_forward_dp4a | 58 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_forward_fdot2 | 41 | 22 | 0 | 0 | 0 | 16
+kernel_gguf_backward_dx | 56 | 20 | 304 | 0 | 0 | 16
+kernel_gguf_q4_K_backward_dx_dp4a | 60 | 20 | 272 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_backward_dx_fdot2 | 64 | 17 | 0 | 0 | 0 | 16
+kernel_lora_forward_fdot2 | 18 | 28 | 0 | 0 | 0 | 16
+kernel_lora_backward_dh_dx_fdot2 | 14 | 38 | 0 | 0 | 0 | 16
+kernel_lora_backward_db_da_fdot2 | 18 | 24 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2 | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2_residual | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dx_fdot2 | 14 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dw_db_fdot2 | 18 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_forward_dp4a | 57 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_backward_dx_dp4a | 159 | 81 | 0 | 0 | 0 | 6
+== resusage-v3-lb32-unroll-full.txt
+kernel | VGPR | SGPR | scratch B/lane | VGPR spill | LDS B | waves/SIMD
+kernel_quantize_fp32_to_q8_1 | 35 | 11 | 0 | 0 | 0 | 16
+kernel_gguf_forward_dp4a | 26 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_q4_K_forward_dp4a | 58 | 14 | 0 | 0 | 0 | 16
+kernel_gguf_iq3_xxs_forward_fdot2 | 41 | 22 | 0 | 0 | 0 | 16
+kernel_gguf_backward_dx | 183 | 20 | 0 | 0 | 0 | 5
+kernel_gguf_q4_K_backward_dx_dp4a | 250 | 19 | 0 | 0 | 0 | 4
+kernel_gguf_iq3_xxs_backward_dx_fdot2 | 64 | 17 | 0 | 0 | 0 | 16
+kernel_lora_forward_fdot2 | 18 | 28 | 0 | 0 | 0 | 16
+kernel_lora_backward_dh_dx_fdot2 | 14 | 38 | 0 | 0 | 0 | 16
+kernel_lora_backward_db_da_fdot2 | 18 | 24 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2 | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_forward_fdot2_residual | 16 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dx_fdot2 | 14 | 14 | 0 | 0 | 0 | 16
+kernel_dense_gemm_backward_dw_db_fdot2 | 18 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_forward_dp4a | 57 | 18 | 0 | 0 | 0 | 16
+kernel_gguf_iq1_s_backward_dx_dp4a | 159 | 81 | 0 | 0 | 0 | 6

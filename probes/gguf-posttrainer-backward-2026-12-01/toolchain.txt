@@ -1,0 +1,8 @@
+HIP version: 5.7.31921-0
+Debian clang version 17.0.6 (22+b2)
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: /usr/bin
+hipcc 5.7.1-6+deb13u1
+libamdhip64-5:amd64 5.7.1-6+deb13u1
+libamdhip64-dev 5.7.1-6+deb13u1
