@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-11-30
+updated: 2026-12-01
 sources:
+  - https://github.com/ROCm/llvm-project/issues/5318
+  - https://github.com/llvm/llvm-project/pull/220348
   - https://github.com/triton-lang/triton/pull/12042
   - https://github.com/vladmandic/sdnext/issues/5232
   - https://download.pytorch.org/whl/rocm7.14/triton-rocm/
@@ -152,6 +154,14 @@ For us: the live dest is **7.14.0**, newer than the 7.2 the reporter found clean
 
 For us: on gfx1100 with a 10.1-era compiler, a few-percent A/B difference between two builds of the same source can be this, not your change. Diff the ISA of both builds before trusting the number. VOPD (dual-issue) is RDNA3+, so gfx1030 and gfx900 should not hit this path; that is our reading, the report has no gfx10 or gfx9 data (unsourced).
 
+## Gotcha — the 7.14 and 10.1 compilers can form gfx11 VOPD pairs that return wrong values
+
+[ROCm/llvm-project#5318](https://github.com/ROCm/llvm-project/issues/5318) (open, backport request) reports silent wrong results on a Radeon Pro W7900D (**gfx1100**). Upstream [llvm#220348](https://github.com/llvm/llvm-project/pull/220348) ("[AMDGPU] Fix for GFX11 VOPD interlock hazard", merged 2026-09-15) and #225880 (scopes it to gfx11.0/11.5) stop LLVM from forming a VOPD whose X and Y SRC0, or VSRC1, are distinct VGPRs with the same register-number parity, because gfx11 destination-buffer forwarding can drop the interlock for such a pair. The report says the ROCm 7.2.1/7.2.3 compiler and the **TheRock 7.14** compiler (HIP 7.14.60850) lack the fix, form such pairs in real kernels, and return wrong values in a library kernel and in a minimal HIP + inline-asm repro (50/200 launches wrong; 0/200 with that one pair split). `-mllvm -amdgpu-enable-vopd=0` also fixed it. In the reporter's 978-kernel gfx1100 catalog, the upstream rule flags about 630-700 kernels; most measured correct, which the reporter attributes to full EXEC where the pairs run.[^llvm5318]
+
+A 2026-12-01 comment reproduces the hazard on **gfx1103** (780M) with the ROCm 10.1.0 compiler (amd-llvm d6f6cb69), there also with **full EXEC**, so full EXEC is not a safety margin; the reliable test is the same-parity rule, and the failing shapes involved a 16-bit half-register write to one operand. The commenter reads the public sources as: therock-10.1 does not have the change, therock-10.2 (amd-llvm bdc35841) does, so **ROCm 10.2.0 looks like the first release with the fix** (not built or tested by them). In their llama.cpp gfx1103 build, `-mllvm -amdgpu-enable-vopd=0` removed all 229,478 `v_dual_` instructions (~3% more instructions), cost 1-2% prompt and ≤0.3% decode, with bit-identical outputs; their branch now sets the flag by default for GFX11.0/11.5.[^llvm5318]
+
+For us: the live dest image compiles with the **7.14** toolchain, so **gfx1100** (W7800 / 7900 XTX) device code built there is in scope; this page has no repro on our cards. For gfx1100 HIP builds on 7.14 or 10.1, add `-mllvm -amdgpu-enable-vopd=0` (or build with the 10.2 compiler) before trusting a parity or accuracy result. VOPD does not exist on gfx1030 or gfx900, so those targets are not affected ([vgpr-bank-occupancy](../../silicon/occupancy/vgpr-bank-occupancy.md)). Prebuilt libraries (rocBLAS/hipBLASLt/CK) were compiled by AMD's toolchain for that release; whether they contain failing pairs was not checked here (unsourced).
+
 ## Gotcha — Windows clang-cl ROCm 10.0 is ~4x slower than 7.13 on a gfx1100 WMMA W4A16 GEMM
 
 [TheRock#10272](https://github.com/ROCm/TheRock/issues/10272) (open, filed 2026-11-25) reports that on an RX 7900 XTX (**gfx1100**), the same unmodified vLLM RDNA3 W4A16 WMMA prefill kernel (`q_gemm_rdna3_wmma.cu`, `gemm_q4_wmma_kernel_128x64_k32<half>`) runs at ~72 TFLOPS when compiled by the ROCm 7.13 toolchain and ~17.7 TFLOPS when compiled by the ROCm 10.0 toolchain — a 4.06x GPU-side regression (`torch.cuda.Event`; host enqueue was 25–29 us in both cases). Shape: `M=2048, K=5120, N=5120`, fp16 activations, group_size 128. Either of two kernel sources (vLLM 0.31-lineage and vLLM 0.28) is ~72 TFLOPS on 7.13 and ~17.7 TFLOPS on 10.0, so the source is exonerated. A plain fp16 rocBLAS GEMM was 73.6 vs 74.5 TFLOPS on the same card and session, so this is not a clock, power, or BLAS difference. Both toolchains are LLVM 23 snapshots (7.13: `43215c73`; 10.0: `8f497e09`) on Windows 11, not WSL.[^tr10272]
@@ -270,3 +280,4 @@ For us: a bit-exact parity test between a fused kernel and its reference on gfx1
 [^ptrocm714idx]: download.pytorch.org triton-rocm index for rocm7.14, read 2026-11-30 (triton_rocm 3.7.1, 3.8.0 and 3.9.0 wheels listed). https://download.pytorch.org/whl/rocm7.14/triton-rocm/
 [^tw58]: triton-lang/triton-windows#58, "Restore RDNA2 support", opened 2026-10-25 01:08 UTC, closed 08:23 UTC without merge; PR description (RX 6800 gfx1030 unit tests). https://github.com/triton-lang/triton-windows/pull/58
 [^dockbake]: opengfx1030/vllm-rdna-docker docker-bake.hcl at 7f4cf93a9fea, target base-rocm714 (PYTORCH_VERSION 2.12.0+rocm7.14.0, TRITON_VERSION 3.7.1, lines 42-45); Dockerfile.base lines 12 and 172-180. https://github.com/opengfx1030/vllm-rdna-docker/blob/7f4cf93a9fea5cc1291b6bf02f299f3ae41d746d/docker-bake.hcl
+[^llvm5318]: ROCm/llvm-project#5318, open, filed 2026-11-08; issue body (W7900D gfx1100, roc-7.2.1/7.2.3 f58b06dc and TheRock 7.14 52226beb lack VOPD_GFX11_VGPR_BANK_MASKS; repro 50/200 vs 0/200; -mllvm -amdgpu-enable-vopd=0) and comments by AaronWangTT 2026-12-01 01:22 UTC (gfx1103, ROCm 10.1.0 d6f6cb69, full EXEC fails, therock-10.2 bdc35841 has hasGFX11VOPDInterlockHazard, llama.cpp flag cost) and vivienfanghuagood 01:26 UTC. https://github.com/ROCm/llvm-project/issues/5318

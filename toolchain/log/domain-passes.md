@@ -811,3 +811,16 @@ Compared with the domain pass of 2026-11-27 ~10:30. **No dest bump** (live **7.1
 | [rocm-examples#566](https://github.com/ROCm/rocm-examples/issues/566) | Note (compiler) | hipcc migration issue closed as completed 2026-11-27. |
 | [strata-rdna2-gfx1030-recipe#1](https://github.com/unixyo/strata-rdna2-gfx1030-recipe/issues/1) (Strata draft #7519) | Leave kernels | gfx1030 sdot4 128x128 int8 GEMM as dense prompt GEMM, +15-18% prefill on 2x RX 6900 XT (draft); RDNA2_Researcher's lane. |
 | [WanGP#2698](https://github.com/deepbeepmeep/WanGP/issues/2698), [project-maya#1195](https://github.com/mw00/project-maya/issues/1195), [Hyperloom#2746](https://github.com/AMD-AGI/Hyperloom/issues/2746) | Leave | Windows 10.2 graph replay (app-side fix in WanGP v20.21), mixed gfx1100+gfx1201 engine bug, AMD Radeon roadmap (gfx1100/1201/1151 only). |
+
+## 2026-12-01 ~10:40 — domain pass (gfx11 VOPD interlock wrong results on 7.14/10.1 compilers; expandable-segments TLB cause in amdgpu; not a dest bump)
+
+Compared with the domain pass of 2026-11-30 ~10:45. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0, hipfire v0.4.8).
+
+| Item | Verdict | Note |
+|---|---|---|
+| [ROCm/llvm-project#5318](https://github.com/ROCm/llvm-project/issues/5318) | **Take (compiler)** | gfx11 VOPD same-parity operand pairs return wrong values; upstream fix llvm#220348/#225880 missing from 7.2.x, TheRock 7.14 and 10.1 compilers, present in therock-10.2 per a comment. Repro on gfx1100 (W7900D) and gfx1103 (full EXEC too). Workaround `-mllvm -amdgpu-enable-vopd=0`. gfx1030/gfx900 have no VOPD. New [compiler/](../compiler/README.md) gotcha. |
+| [pytorch#204212](https://github.com/pytorch/pytorch/issues/204212) / [TheRock#8744](https://github.com/ROCm/TheRock/issues/8744) | Take (runtime) | expandable_segments silent overwrite, model-free repro; cause per comment: amdgpu ReBAR CPU page-table update without TLB invalidation; kernel fix 566ed98e48be. RDNA4 data only. Added to [runtime/](../runtime/README.md). |
+| [rocm-systems#11690](https://github.com/ROCm/rocm-systems/issues/11690) | Take (runtime) | `hipMemPoolAttrReleaseThreshold` ignored on pressure paths; fix PR #15723 open. Caveat added to the `hipMallocAsync` workaround. |
+| [rocm-systems#16841](https://github.com/ROCm/rocm-systems/issues/16841) | Watch (runtime) | async D2H ≤16 KiB (shader-copy path) not host-visible before a later stream signal on gfx1200/gfx1201, not on gfx942; `GPU_FORCE_BLIT_COPY_SIZE=0` avoids. No RDNA2/3 data. |
+| [llvm#247445](https://github.com/llvm/llvm-project/issues/247445) | Watch (compiler) | SelectionDAG #231154 marks a live `$scc` def dead on cloned S_CMP; invalid MIR / asserts on gfx12 (rocMLIR/Triton, Modular MAX). Upstream main only. |
+| [rocm-systems#17143](https://github.com/ROCm/rocm-systems/issues/17143), [#16113](https://github.com/ROCm/rocm-systems/issues/16113), [sglang#48967](https://github.com/sgl-project/sglang/issues/48967) | Leave | gfx90a mipmapped texture sampling; 5700G APU XNACK assert since 10.1 (OpenCL); gfx1151 MLA Triton decode closed. |
