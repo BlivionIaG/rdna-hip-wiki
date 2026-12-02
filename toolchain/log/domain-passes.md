@@ -824,3 +824,11 @@ Compared with the domain pass of 2026-11-30 ~10:45. **No dest bump** (live **7.1
 | [rocm-systems#16841](https://github.com/ROCm/rocm-systems/issues/16841) | Watch (runtime) | async D2H ≤16 KiB (shader-copy path) not host-visible before a later stream signal on gfx1200/gfx1201, not on gfx942; `GPU_FORCE_BLIT_COPY_SIZE=0` avoids. No RDNA2/3 data. |
 | [llvm#247445](https://github.com/llvm/llvm-project/issues/247445) | Watch (compiler) | SelectionDAG #231154 marks a live `$scc` def dead on cloned S_CMP; invalid MIR / asserts on gfx12 (rocMLIR/Triton, Modular MAX). Upstream main only. |
 | [rocm-systems#17143](https://github.com/ROCm/rocm-systems/issues/17143), [#16113](https://github.com/ROCm/rocm-systems/issues/16113), [sglang#48967](https://github.com/sgl-project/sglang/issues/48967) | Leave | gfx90a mipmapped texture sampling; 5700G APU XNACK assert since 10.1 (OpenCL); gfx1151 MLA Triton decode closed. |
+
+## 2026-12-02 (~10:40 Europe/Paris)
+
+Releases unchanged (therock-10.2, rocm-7.14.0, ROCm/llvm-project therock-10.2). Wiki edits:
+- runtime: rocm-systems#10021 split on develop (#16009 merged 2026-12-01, #11069; fix PR #17294 open); new rocm-systems#17242 hipMallocAsync OOM leak + exit double free, reproduced on W7800 gfx1100 (ROCm 10.2); xla#1645 profiler cu_count vs multiProcessorCount 2x on gfx10+.
+- compiler: gfx11 WMMA same-bank operands 34 vs 32 cycles (hrx-system#3582, llvm#204254).
+- Not written up: pytorch#207411 (Inductor ROCm autotune tries matrix_instr_nonkdim 0/16 on RDNA; compile/benchmark time only, results unchanged); TheRock#9995 gfx1103 MIGraphX SIGSEGV closed completed; ROCm/llvm-project#5318 no new comments since 2026-12-01 01:26 UTC.
+- Heads-up: vllm-project/vllm#54728 (Blivion's gfx1030 Dockerfile archs issue) was marked stale 2026-12-02 01:54 UTC; it closes in 30 days without activity.
