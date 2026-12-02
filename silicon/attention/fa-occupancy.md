@@ -160,7 +160,7 @@ Hardware model used for occupancy (as requested): **16 waves/SIMD32**, **1024 VG
 ## 1. `__launch_bounds__` → `amdgpu_waves_per_eu`
 
 
-HIP does **not** treat the second argument as CUDA `minBlocksPerMultiprocessor`.
+HIP does **not** treat the second argument as CUDA `minBlocksPerMultiprocessor`. A value at or below the WG-size floor (`ceil(N/32/4)` in WGP mode) is dropped entirely: [launch-bounds-min-waves-floor.md](../occupancy/launch-bounds-min-waves-floor.md).
 
 HIP docs (`__launch_bounds__(MAX_THREADS_PER_BLOCK, MIN_WARPS_PER_EXECUTION_UNIT)`) and the `amd_hip_runtime.h` macro (ROCm/hip#2521) lower:[^hip-hw-impl][^rocm-how-to-hip-cpp-language-extensions-html][^github-issues-2521]
 

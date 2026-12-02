@@ -17,7 +17,7 @@ Lock: **VGPR pressure is the per-SIMD waves/EU term.** On gfx1030 HIP default (*
 
 Does **not** change extras HIP or tickets. No tok/s. Do not restate the FA pin.
 
-Companions: [occupancy-dump.md](occupancy-dump.md), [lds-occupancy.md](../lds-and-tiles/lds-occupancy.md), [barrier-occupancy.md](barrier-occupancy.md), [scratch-occupancy.md](scratch-occupancy.md), [hip-craft.md](../hip-craft/hip-craft.md) §1.3 / §6, [architecture.md](../arch-and-memory/architecture.md) §2.4 / §3.3, [fa-occupancy.md](../attention/fa-occupancy.md), [wg-size-occupancy.md](wg-size-occupancy.md), [wave-size-occupancy.md](wave-size-occupancy.md), [sgpr-occupancy.md](sgpr-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md) (operand banks — out of min), [occupancy-composite.md](occupancy-composite.md).
+Companions: [occupancy-dump.md](occupancy-dump.md), [lds-occupancy.md](../lds-and-tiles/lds-occupancy.md), [barrier-occupancy.md](barrier-occupancy.md), [scratch-occupancy.md](scratch-occupancy.md), [hip-craft.md](../hip-craft/hip-craft.md) §1.3 / §6, [architecture.md](../arch-and-memory/architecture.md) §2.4 / §3.3, [fa-occupancy.md](../attention/fa-occupancy.md), [wg-size-occupancy.md](wg-size-occupancy.md), [wave-size-occupancy.md](wave-size-occupancy.md), [sgpr-occupancy.md](sgpr-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md) (operand banks — out of min), [occupancy-composite.md](occupancy-composite.md). Min-waves floor: [launch-bounds-min-waves-floor.md](launch-bounds-min-waves-floor.md).
 
 ## Take / Leave
 
