@@ -1,0 +1,6 @@
+trials 200000 (4 input distributions round-robin)
+warp_sum: all 32 lanes bit-identical in 200000/200000 trials
+descending xor, DPP operand order (partner+own) vs warp_sum: lane0 diffs 0, any-lane diffs 0
+shfl_down tree lane0 vs warp_sum lane0: diffs 0
+ascending xor (row_xmask 1,2,4,8 then x16) vs warp_sum: diffs 118000 (59.00%)
+row_shr 8,4,2,1 + cross-row (extras REDUCE_SUM_DPP_WAVE32 shape) vs warp_sum: diffs 115175 (57.59%)

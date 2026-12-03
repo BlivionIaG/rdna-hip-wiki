@@ -1,0 +1,50 @@
+# NV=4 values reduced per lane; counts are inside kernel k (k: .. s_endpgm). lgkm includes the kernarg s_load wait (1-2).
+# idents:
+#  clang-rocm-71400: clang version 23.0.0git (https://github.com/ROCm/llvm-project.git 46fcb339fb61119b337f973c7ca9e710a319fdd0)"
+#  clang-rocm-100000: clang version 23.0.0git (https://github.com/ROCm/llvm-project.git 8f497e0992fb7513f7f78a6f6b6f1056c375e961)"
+#  clang_trunk: clang version 24.0.0git (https://github.com/llvm/llvm-project.git d4390a9e3def0f28902be9112d04cff4ebd5e253)"
+#  local17: clang version 17.0.6 (22+b2)"
+local17 v0 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+local17 v1 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+local17 v2 insts=121 bperm=8 swz=0 lgkm=10 dpp=8 px16=4 cnd=2 vgpr=15 occ=16
+local17 v3 insts=96 bperm=0 swz=0 lgkm=2 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+local17 v7 insts=92 bperm=0 swz=0 lgkm=2 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+local17 v4 insts=96 bperm=0 swz=0 lgkm=2 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+local17 v5 insts=96 bperm=0 swz=0 lgkm=2 dpp=16 px16=4 cnd=0 vgpr=14 occ=16
+local17 v6 insts=135 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=4 vgpr=15 occ=16
+local17 v8 insts=122 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=0 vgpr=15 occ=16
+local17 v10 insts=164 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=14 occ=16
+local17 v11 insts=148 bperm=0 swz=0 lgkm=2 dpp=16 px16=4 cnd=0 vgpr=17 occ=16
+clang-rocm-71400 v0 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+clang-rocm-71400 v1 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+clang-rocm-71400 v2 insts=120 bperm=8 swz=0 lgkm=9 dpp=8 px16=4 cnd=2 vgpr=15 occ=16
+clang-rocm-71400 v3 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-71400 v7 insts=90 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-71400 v4 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-71400 v5 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-71400 v6 insts=130 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=3 vgpr=15 occ=16
+clang-rocm-71400 v8 insts=121 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=0 vgpr=15 occ=16
+clang-rocm-71400 v10 insts=164 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=13 occ=16
+clang-rocm-71400 v11 insts=146 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=17 occ=16
+clang-rocm-100000 v0 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+clang-rocm-100000 v1 insts=136 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=15 occ=16
+clang-rocm-100000 v2 insts=120 bperm=8 swz=0 lgkm=9 dpp=8 px16=4 cnd=2 vgpr=15 occ=16
+clang-rocm-100000 v3 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-100000 v7 insts=90 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-100000 v4 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-100000 v5 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-100000 v6 insts=128 bperm=16 swz=4 lgkm=18 dpp=0 px16=0 cnd=3 vgpr=15 occ=16
+clang-rocm-100000 v8 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang-rocm-100000 v10 insts=164 bperm=20 swz=0 lgkm=18 dpp=0 px16=0 cnd=5 vgpr=13 occ=16
+clang-rocm-100000 v11 insts=146 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=17 occ=16
+clang_trunk v0 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang_trunk v1 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang_trunk v2 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=16 occ=16
+clang_trunk v3 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=16 occ=16
+clang_trunk v7 insts=90 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang_trunk v4 insts=94 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=16 occ=16
+clang_trunk v5 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=16 occ=16
+clang_trunk v6 insts=128 bperm=16 swz=4 lgkm=18 dpp=0 px16=0 cnd=3 vgpr=15 occ=16
+clang_trunk v8 insts=86 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=15 occ=16
+clang_trunk v10 insts=102 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=13 occ=16
+clang_trunk v11 insts=146 bperm=0 swz=0 lgkm=1 dpp=16 px16=4 cnd=0 vgpr=17 occ=16
