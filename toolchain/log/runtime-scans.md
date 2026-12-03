@@ -211,3 +211,8 @@ Drop `#8288` (closed unmerged; superseded). Still open: systems follow-on `#8300
 
 - [therock-10.2](https://github.com/ROCm/TheRock/releases/tag/therock-10.2) published 2026-11-18 10:12 UTC (11:12 Paris) by `amd-chiranjeevi`, marked Latest, not a prerelease. The release has no assets and its body is only "therock release v10.2". `version.json` at the tag reads `rocm-version: 10.2.0`. The newest commit on the tag is `9a27442c51d1` (2026-11-06, rocm-systems bump #9782). The RDNA/Vega target lines in `cmake/therock_amdgpu_targets.cmake` (gfx900, gfx906, gfx1030/1031/1032, gfx1100/1101/1102) are the same as in therock-10.1. Not yet checked: whether 10.2.0 still has the gfx1100 non-blocking stream SIGSEGV from [TheRock#10048](https://github.com/ROCm/TheRock/issues/10048) (reported on 10.1.0) and whether it carries the [rocm-systems#9821](https://github.com/ROCm/rocm-systems/pull/9821) VMM fix. Live dest stays **7.14.0**. A bump is not for this wiki; route it to VLLM_FORK_Manager.
 
+
+## 2026-12-03 ~08:56 (Europe/Paris)
+
+- [rocm-libraries#12343](https://github.com/ROCm/rocm-libraries/pull/12343) (ck-tile FMHA: 16-row paged KV on gfx1100 split-KV) merged 2026-12-03 02:28 UTC as `db06da3ca534`. [libraries/](../libraries/README.md) updated. Not in TheRock tip yet (latest libraries bump [TheRock#10428](https://github.com/ROCm/TheRock/pull/10428) merged 01:25 UTC). [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) still open. Live dest stays **7.14.0**.
+

@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-11-27
+updated: 2026-12-03
 sources:
+  - https://github.com/ROCm/rocm-libraries/pull/12343
+  - https://github.com/ROCm/TheRock/pull/10428
   - https://github.com/ROCm/rocm-libraries/pull/16831
   - https://github.com/ROCm/rocm-libraries/pull/16649
   - https://github.com/ROCm/rocm-libraries/pull/13311
@@ -190,6 +192,10 @@ To see which archive is missing, run with `AMD_LOG_LEVEL=4` and `ROCM_KPACK_DEBU
 
 [rocm-libraries#15578](https://github.com/ROCm/rocm-libraries/issues/15578) (open, filed 2026-11-11) reports that the hip-kernel-provider's RDNA split-KV decode attention kernel (`hipkernel:Gfx1151WmmaAttentionDecode`, rocKE) returns NaN with no error when an additive bf16 or f32 mask uses the dtype's lowest finite value instead of `-inf`, as Hugging Face masks do with `torch.finfo(dtype).min`, and every key in a wave's first 16-key tile is masked (for example with left padding). fp16 masks and `-inf` masks are not affected. It reproduced on gfx1100 and gfx1201, and the issue says the dispatcher also sends many short prefills (most with Sq ≤ 64) to this kernel.[^dnn15578] The fix [rocm-libraries#15586](https://github.com/ROCm/rocm-libraries/pull/15586) (merged into `develop` 2026-11-16 03:57 UTC as `05d0e5cd8bc6`; not in any release yet) says the kernel ships only for gfx1100–1103, gfx1150–1153, gfx1200 and gfx1201, so gfx1030 never reaches it.[^dnn15586] For our forks on gfx1100: if hipDNN serves SDPA, pass `-inf` masks or check bf16 padded batches for NaN until a ROCm build that includes `05d0e5cd8bc6` is the pin.
 
+### ck-tile FMHA: 16-row paged KV on gfx1100 split-KV
+
+[rocm-libraries#12343](https://github.com/ROCm/rocm-libraries/pull/12343) (merged 2026-12-03 02:28 UTC as `db06da3ca534`) adds a `bn0=32` split-KV tile for gfx1100 hdim128 so a 16-row page can be served, plus a pipeline path that merges a K/V tile that straddles one page block. The PR says vLLM allocates its KV cache in 16-row blocks, and that paged split-KV previously required the page to hold a whole K/V tile (smallest tile `kN0 = 64`; the runner rejected a `page_block_size` that was not a multiple of 128). The new tile and the runner relaxation are restricted to gfx1100. The page-alignment predicates and a dispatcher combine-matching change apply to every architecture. The PR calls this a capability rather than a performance win, and notes that small pages cost throughput.[^ck12343] It is on rocm-libraries `develop` only. The latest TheRock libraries bump, [#10428](https://github.com/ROCm/TheRock/pull/10428) (merged 2026-12-03 01:25 UTC, `20cf082` → `ac951eb`), landed before this merge, so TheRock tip does not include it yet.[^tr10428] Not in therock-10.2 or rocm-7.14.0. Live dest stays 7.14.0. gfx1030 does not get the new tile.
+
 ### ComfyUI picks FP32, not FP16, on GPUs without BF16
 
 Two open ComfyUI PRs filed 2026-11-11 say that models whose `supported_inference_dtypes` list only BF16 and FP32 fall through to FP32 on GPUs without BF16 ("RDNA2 and older"), and that `--fp16-unet` was the only way to get FP16. On a 16 GB gfx1030 with ROCm 7.2 they measure FP16 against FP32 at 7.06 vs 7.78 s/it for MOSS-Image and 5.06 vs 6.23 s/it for Qwen Image 2.1, with no NaN or Inf at 1024² to 2048².[^cf17684][^cf17686] For our forks: on gfx1030, check which dtype the app actually selected before benchmarking, and keep an FP16 path with a residual clamp where activations approach the FP16 range.
@@ -239,4 +245,6 @@ Two open ComfyUI PRs filed 2026-11-11 say that models whose `supported_inference
 [^cf17686]: ComfyUI#17686, open, filed 2026-11-11 (Qwen Image 2.1 FP16, gfx1030 timings and numerics, `--fp16-unet` note). https://github.com/Comfy-Org/ComfyUI/pull/17686
 [^sys16097]: rocm-systems#16097, open, filed 2026-11-18 04:43 UTC by saman-amd (default-level silence in clr hip_fatbin.cpp, debug switches, flat-directory trace from llama.cpp#27557 on ROCm 10.1). https://github.com/ROCm/rocm-systems/issues/16097
 [^mi16595]: rocm-libraries#16595, open, filed 2026-11-23 (PyTorch repro, gfx1100 W7800 solver table at 16000/30000/40000, gfx950 forced-Winograd table, TheRock 10.2.0a20261022). https://github.com/ROCm/rocm-libraries/issues/16595
+[^ck12343]: rocm-libraries#12343, merged 2026-12-03 02:28:43 UTC as db06da3ca534a8199348349b0c2bff6d36bb3d7f (PR body: 16-row vLLM pages, bn0=32 gfx1100 hdim128 tile, cross-page merge, gfx1100-only tile and runner relaxation, page-alignment predicates and dispatcher combine matching on every arch, capability not performance). https://github.com/ROCm/rocm-libraries/pull/12343
+[^tr10428]: TheRock#10428, merged 2026-12-03 01:25:53 UTC, bump rocm-libraries 20cf082 → ac951eb (before #12343). https://github.com/ROCm/TheRock/pull/10428
 [^prim16831]: rocm-libraries#16831, merged 2026-11-27 03:49 UTC (merge 962bf21ec6c7), PR body (regression since #13311, ~5x radix-sort compile, XLA 900 s limit on TheRock 10.3 nightlies, supersedes #16649, gfx10-3-generic abort on gfx1030); #13311 merged 2026-10-20 15:24 UTC. https://github.com/ROCm/rocm-libraries/pull/16831
