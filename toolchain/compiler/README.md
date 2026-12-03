@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-01
+updated: 2026-12-03
 sources:
+  - "https://github.com/llvm/llvm-project/issues/248118"
+  - "https://github.com/iree-org/iree/issues/25375"
   - https://github.com/ROCm/llvm-project/issues/5318
   - https://github.com/llvm/llvm-project/pull/220348
   - https://github.com/triton-lang/triton/pull/12042
@@ -166,6 +168,18 @@ For us: the live dest image compiles with the **7.14** toolchain, so **gfx1100**
 
 [ROCm/hrx-system#3582](https://github.com/ROCm/hrx-system/issues/3582) (open, filed 2026-12-01) measures on gfx1151 (wave32, `HW_REG_SHADER_CYCLES`) that a dependent chain of `v_wmma_f32_16x16x16_f16` whose A, B and C operands sit on the same VGPR bank (`vgpr % 4`) issues every 34.02 cycles, versus 32.00 with operands on banks 0/1/2. The report says the all-same-bank case is what LLVM allocates, and cites an upstream reproducer in llvm/llvm-project#204254 (not opened this pass). The issue itself is about Loom's allocator applying the `{A, B, C, C+1}` placement cost only to `v_wmma_f32_16x16x16_bf16` on gfx1100/gfx1151, and not to the f16, f16-out, bf16-out, iu8 and iu4 WMMAs or to gfx1101-1103/gfx1150/1152/1153.[^hrx3582] For us: a gfx1100 WMMA kernel built with stock hipcc may lose up to ~6% of WMMA issue rate to bank collisions. When a hand-tuned WMMA loop is a few percent short, check operand banks in the ISA before blaming scheduling. WMMA does not exist on gfx1030 or gfx900. Bank background: [vgpr-bank-occupancy](../../silicon/occupancy/vgpr-bank-occupancy.md).
 
+## Gotcha — gfx11 `iu8` WMMA reads u8 as signed if the sign bits are wrong
+
+[iree#25375](https://github.com/iree-org/iree/issues/25375) (open, filed 2026-12-02 13:32 Europe/Paris) shows IREE lowering an unsigned i8 matmul on **gfx1100** (and gfx1201) to `v_wmma_i32_16x16x16_iu8 ... neg_lo:[1,1,0]`. On this instruction `neg_lo` bits 0/1 mark A and B as **signed**, so bytes 128-255 are read as negative and the result is wrong (the ONNX `qlinearmatmul` uint8 tests return all zeros on RDNA3/RDNA4). The cause per the report: IREE picks the intrinsic by element type only and never sets `unsignedA` / `unsignedB` on `amdgpu.wmma`. gfx942/gfx950 MFMA i8 is signed-only, so this is an RDNA-specific trap.[^iree25375]
+
+For us: IREE is not in the dest. For hand-written HIP on gfx1100, check the signedness operands of the `iu8` WMMA builtin against the data (u8 weights, s8 activations, or mixed) and check one tile against a CPU reference with values above 127. gfx1030 and gfx900 have no WMMA.
+
+## Gotcha — `v4bf16 = scalar_to_vector` aborts AMDGPU instruction selection
+
+[llvm#248118](https://github.com/llvm/llvm-project/issues/248118) (open, labeled confirmed / crash-on-valid, filed 2026-12-02 17:25 Europe/Paris) reports `LLVM ERROR: Cannot select: v4bf16 = scalar_to_vector` at `-O1` and above on every AMDGPU target tried (gfx90a, gfx942, gfx950, **gfx1100**, gfx1201, gfx1250); `-O0` compiles. It reproduces on upstream main and in the AMD clang of ROCm 7.13 and 10.1, so it is old, not a regression. It came from a HIP fp8-to-bf16 kernel (`__float2bfloat16(__half2float(x))`, stored as bf16x2 pairs) after device LTO. llvm#225303 added the pattern for `v2bf16` only.[^llvm248118] gfx1030 was not in the list; the pattern is target-independent, so our inference is that it applies there too (unsourced).
+
+For us: this is a compile-time abort, not a miscompile. If a bf16 dequant kernel hits it on 7.14.0, rewrite the byte shuffle (build the bf16 pair with explicit 16-bit shifts instead of a byte-vector bitcast) rather than dropping to `-O0`. No fix PR yet.
+
 ## Gotcha — Windows clang-cl ROCm 10.0 is ~4x slower than 7.13 on a gfx1100 WMMA W4A16 GEMM
 
 [TheRock#10272](https://github.com/ROCm/TheRock/issues/10272) (open, filed 2026-11-25) reports that on an RX 7900 XTX (**gfx1100**), the same unmodified vLLM RDNA3 W4A16 WMMA prefill kernel (`q_gemm_rdna3_wmma.cu`, `gemm_q4_wmma_kernel_128x64_k32<half>`) runs at ~72 TFLOPS when compiled by the ROCm 7.13 toolchain and ~17.7 TFLOPS when compiled by the ROCm 10.0 toolchain — a 4.06x GPU-side regression (`torch.cuda.Event`; host enqueue was 25–29 us in both cases). Shape: `M=2048, K=5120, N=5120`, fp16 activations, group_size 128. Either of two kernel sources (vLLM 0.31-lineage and vLLM 0.28) is ~72 TFLOPS on 7.13 and ~17.7 TFLOPS on 10.0, so the source is exonerated. A plain fp16 rocBLAS GEMM was 73.6 vs 74.5 TFLOPS on the same card and session, so this is not a clock, power, or BLAS difference. Both toolchains are LLVM 23 snapshots (7.13: `43215c73`; 10.0: `8f497e09`) on Windows 11, not WSL.[^tr10272]
@@ -285,4 +299,6 @@ For us: a bit-exact parity test between a fused kernel and its reference on gfx1
 [^tw58]: triton-lang/triton-windows#58, "Restore RDNA2 support", opened 2026-10-25 01:08 UTC, closed 08:23 UTC without merge; PR description (RX 6800 gfx1030 unit tests). https://github.com/triton-lang/triton-windows/pull/58
 [^dockbake]: opengfx1030/vllm-rdna-docker docker-bake.hcl at 7f4cf93a9fea, target base-rocm714 (PYTORCH_VERSION 2.12.0+rocm7.14.0, TRITON_VERSION 3.7.1, lines 42-45); Dockerfile.base lines 12 and 172-180. https://github.com/opengfx1030/vllm-rdna-docker/blob/7f4cf93a9fea5cc1291b6bf02f299f3ae41d746d/docker-bake.hcl
 [^llvm5318]: ROCm/llvm-project#5318, open, filed 2026-11-08; issue body (W7900D gfx1100, roc-7.2.1/7.2.3 f58b06dc and TheRock 7.14 52226beb lack VOPD_GFX11_VGPR_BANK_MASKS; repro 50/200 vs 0/200; -mllvm -amdgpu-enable-vopd=0) and comments by AaronWangTT 2026-12-01 01:22 UTC (gfx1103, ROCm 10.1.0 d6f6cb69, full EXEC fails, therock-10.2 bdc35841 has hasGFX11VOPDInterlockHazard, llama.cpp flag cost) and vivienfanghuagood 01:26 UTC. https://github.com/ROCm/llvm-project/issues/5318
+[^iree25375]: iree-org/iree#25375, open, filed 2026-12-02 12:32 UTC (IREE main ba3c1769; gfx1100/gfx1201 emit iu8 WMMA with neg_lo:[1,1,0] for u8 inputs; qlinearmatmul uint8 tests all zeros after #25365). https://github.com/iree-org/iree/issues/25375
+[^llvm248118]: llvm/llvm-project#248118, open, filed 2026-12-02 16:25 UTC by jeffdaily (reduced IR, llc -O3 aborts on gfx90a/942/950/1100/1201/1250, -O0 ok; ROCm 7.13 and 10.1 AMD clang also; v2bf16 pattern from #225303). https://github.com/llvm/llvm-project/issues/248118
 [^hrx3582]: ROCm/hrx-system#3582, open, issue body read 2026-12-02 (no comments). https://github.com/ROCm/hrx-system/issues/3582

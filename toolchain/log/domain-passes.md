@@ -2,6 +2,12 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/pytorch/pytorch/issues/207633"
+  - "https://github.com/llvm/llvm-project/issues/248118"
+  - "https://github.com/iree-org/iree/issues/25375"
+  - "https://github.com/ROCm/TheRock/issues/10437"
+  - "https://github.com/GPUOpen-Tools/isa_spec_manager/issues/12"
+  - "https://github.com/pytorch/pytorch/issues/207555"
   - https://github.com/vladmandic/sdnext/issues/5232
   - https://github.com/triton-lang/triton/pull/12042
   - https://github.com/PrismML-Eng/llama.cpp/issues/506
@@ -832,3 +838,17 @@ Releases unchanged (therock-10.2, rocm-7.14.0, ROCm/llvm-project therock-10.2). 
 - compiler: gfx11 WMMA same-bank operands 34 vs 32 cycles (hrx-system#3582, llvm#204254).
 - Not written up: pytorch#207411 (Inductor ROCm autotune tries matrix_instr_nonkdim 0/16 on RDNA; compile/benchmark time only, results unchanged); TheRock#9995 gfx1103 MIGraphX SIGSEGV closed completed; ROCm/llvm-project#5318 no new comments since 2026-12-01 01:26 UTC.
 - Heads-up: vllm-project/vllm#54728 (Blivion's gfx1030 Dockerfile archs issue) was marked stale 2026-12-02 01:54 UTC; it closes in 30 days without activity.
+
+## 2026-12-03 ~10:40 — domain pass (gfx1100 expandable_segments SDMA VM fault; gfx11 iu8 WMMA signedness; v4bf16 isel abort; not a dest bump)
+
+Compared with the domain pass of 2026-12-02 ~10:40. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). Watched PRs still open: [rocm-systems#17294](https://github.com/ROCm/rocm-systems/pull/17294), [#15723](https://github.com/ROCm/rocm-systems/pull/15723), [#16099](https://github.com/ROCm/rocm-systems/pull/16099).
+
+| Item | Verdict | Note |
+|---|---|---|
+| [pytorch#207633](https://github.com/pytorch/pytorch/issues/207633) | **Take (runtime)** | First gfx1100 expandable_segments report: OOM during eviction becomes an SDMA0 write page fault and ROCr abort (7/7 vs 0/14), RX 7900 XTX, torch 2.14.1+rocm7.2. Added to [runtime/](../runtime/README.md). |
+| [iree#25375](https://github.com/iree-org/iree/issues/25375) | Take (compiler) | gfx1100/gfx1201 u8 matmul emitted as signed `iu8` WMMA (`neg_lo:[1,1,0]`); wrong results. IREE only, but the signedness trap applies to hand-written gfx11 WMMA. New [compiler/](../compiler/README.md) gotcha. |
+| [llvm#248118](https://github.com/llvm/llvm-project/issues/248118) | Watch (compiler) | `v4bf16 scalar_to_vector` isel abort at -O1+ on all AMDGPU targets incl. gfx1100, ROCm 7.13/10.1 clang too; fp8→bf16 HIP kernels. New gotcha. |
+| [TheRock#10437](https://github.com/ROCm/TheRock/issues/10437) | Leave | Asks JAX to accept gfx1031-1036 (gfx1030 itself is supported); not V620. |
+| [isa_spec_manager#12](https://github.com/GPUOpen-Tools/isa_spec_manager/issues/12) | Watch (GFX900_manager) | Request for machine-readable gfx900/gfx906 ISA XML; AMD reply 2026-12-03 08:39 Europe/Paris: "let me see what we can do". Nothing shipped. |
+| [pytorch#207555](https://github.com/pytorch/pytorch/issues/207555) | Leave | `torch._int_mm` rejects m≤16 on ROCm (gfx1151); on gfx1030 `_int_mm` already fails earlier (see libraries/, ComfyUI#17659). |
+
