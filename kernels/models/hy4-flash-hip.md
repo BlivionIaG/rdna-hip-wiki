@@ -1,6 +1,6 @@
 ---
-title: "HYV4-Flash (Hy4-flash) HIP kernels on gfx1030 — dest `8b61c6ae`"
-updated: 2026-12-02
+title: "HYV4-Flash (Hy4-flash) HIP kernels on gfx1030 — dest `01ff11c8`"
+updated: 2026-12-03
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
   - https://github.com/opengfx1030/vllm-rdna/commit/0b3cc2e3a501957294b99c2b5697ff8dd3d7c44f
@@ -19,12 +19,94 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/fused_moe/router/grouped_topk_router.py
   - https://huggingface.co/BlivionIaG/Hy4-flash-HI2-3.5bpw
   - https://github.com/Dictor/project-maya-gfx1030-docker/commit/fa3cc909e4
+  - https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0
+  - https://github.com/opengfx1030/vllm-rdna/compare/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a...01ff11c860a1442790c6206ca9e6b0d7cdacb3a0
+  - https://github.com/opengfx1030/vllm-rdna/pull/258
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/hy4_glue_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/ihc_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/dsv4/indexer_mqa_logits.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/attention/mla_attention.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/kernels/vllm_c.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt
 ---
 # HYV4-Flash (Hy4-flash) HIP kernels on gfx1030
 
 Model-specific HIP for `HYV4FlashForCausalLM` on gfx1030, added by PR #253 (`8b61c6ae`) on top of PR #252 (`0b3cc2e3`).[^c-8b61][^c-0b3c] The HI2 v4.1 routed-expert kernels it uses (clamped SwiGLU, fused A8 forward) are on [inkling2-mini-hip.md](inkling2-mini-hip.md) (`8b61c6ae` update). Engram host reads are on [silicon/interconnect/engram-uva-pcie.md](../../silicon/interconnect/engram-uva-pcie.md). Back to the [models index](README.md).
 
 Read on 2026-12-02 ~14:45 Paris from `git fetch` of `rdna_extras`. Nothing was compiled on the box. VGPR / SGPR / LDS figures in the table are the PR #253 author's counts (ROCm 7.14, `llvm-objdump` / object metadata) and are labelled as such. Waves/SIMD and WG/WGP are arithmetic from [vgpr-occupancy.md](../../silicon/occupancy/vgpr-occupancy.md) (1024 VGPR/SIMD32, granule 16, max 16 waves/SIMD) and [barrier-occupancy.md](../../silicon/occupancy/barrier-occupancy.md) (64 wave slots/WGP), with 131,072 B LDS per WGP and 64 KB per WG.[^pr253]
+
+## Update at dest `01ff11c8` (PR #258, checked 2026-12-03)
+
+Read on 2026-12-03 ~09:50 Paris from `git fetch` of `rdna_extras`, range `8b61c6ae...01ff11c8`. Nothing was compiled on the box. VGPR / SGPR / LDS figures are the PR #258 author's counts (ROCm 7.14, `llvm-readobj --notes` on the unbundled gfx1030 objects) and are labelled as such. Waves/SIMD and WG/WGP are arithmetic with the same rules as the `8b61c6ae` table below.[^01f-tip][^01f-pr258]
+
+**This section supersedes "DOT builtins: none" in [Build](#build).** That line is historical @ `8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a`. At `01ff11c8` the fp16 sparse MLA decode, both new prefill kernels, the new MLA BMM and the H = 16 indexer prefill all use `__builtin_amdgcn_fdot2` (`v_dot2_f32_f16`, fp32 accumulate). There is still no `sdot4`, WMMA or MFMA in any changed file. The fp32 glue linear, iHC, Engram, IndexPool and DFly stay fp32 FMA.[^01f-sml-fdot2][^01f-bmm][^01f-idx]
+
+- **Build.** The CMake diff is one line (`qsa_kvstream_rdna2.cu`, for Qwen4Exp). The `-O3` list is unchanged, so the `rdna/hy4/*.cu` files, `indexer_mqa_logits.cu` and the new QSA file still build at the build type's default.[^01f-cmake] The device guard is unchanged (`__HIP__RDNA2__` = `__gfx1030__`). The PR's `archdiff.sh` reports 0 diff on gfx1100 / gfx1200.[^01f-pr258]
+
+### Occupancy first (new or changed kernels)
+
+| Kernel | Block | `__launch_bounds__` | LDS (source arithmetic) | VGPR (PR #258, 7.14) → aligned → waves/SIMD | WG/WGP (binding limit) |
+|---|---|---|---|---|---|
+| `sparse_mla_fp16_swa_prefill_kernel` | 256 (8 waves = 4 tokens × 2 head pairs) | `(256)` | `s_kv[2][8][72]` uint4 = 18,432 + `s_valid` 16 + `sh_*` 68 = **18,516 B** (= PR) | 129 → 144 → **7** | **3** (VGPR: 2 waves/SIMD per WG; LDS 7; slots 8) |
+| `sparse_mla_fp16_dsa_prefill_kernel<4>` | 128 (4 waves = 8 heads) | `(128)` | `s_kv[2][4][72]` = 9,216 + 8 = **9,224 B** | 130 → 144 → 7 | **7** (VGPR; LDS 14; slots 16) |
+| `sparse_mla_fp16_dsa_prefill_kernel<8>` | 256 (16 heads) | `(256)` | 18,448 B | 130 → 144 → 7 | 3 (VGPR; LDS 7). Not reached at TP 4: 8 sparse heads/rank fail `H % 16` |
+| `sparse_mla_fp16_kernel<Fp16,·,·>` (decode) | 32 | `(32)` | fp16 path `s_kv_blk[2][72]` = 2,304 B | 105–112 → 112 → 9 | 36 (VGPR), same bucket as `8b61c6ae` |
+| `sparse_mla_combine_kernel` | 32 | `(32)` | 0 | 39 → 48 → 16 | 64 (slots) |
+| `hy4_mla_bmm_f16_smallm_kernel` (M ≤ 16) | 128 | `(128)` | `sA[16][17]` + `sB[32][17]` u32 = **3,264 B** | 60–62 → 64 → 16 | 16 (slots; LDS 40) |
+| `hy4_mla_bmm_f16_tiled_kernel` (M > 16) | 128 | `(128)` | 2 × (64 + 64) × 17 × 4 = **17,408 B** | 110–111 → 112 → 9 | **7** (LDS; VGPR alone 9) |
+| `ihc_pre_partial_vec8_kernel<·, 4\|8>` | 128 | `(128)` | `s_w[2][4][1 + N_MIX]` = 160 / 288 B (PR range 36–288 B) | 27–54 → ≤ 64 → 16 | 16 (slots) |
+| `ihc_boundary_reduce_vec8_kernel` / `ihc_head_reduce_vec8_kernel` | 256 | `(256)` | a few scalars + `s_mix` / `s_pre` (inside the PR range) | inside 27–54 → 16 | 8 (slots) |
+| `paged_mqa_logits_prefill_h16_q64_kernel` | 256 | `(256)` | k 64·65·4 = 16,640 + q 16,640 + 256 + 256 + `red_fb` 1,024 + `s_seq_lens` 256 + 24 = **35,096 B** (= PR) | 159 → 160 → 6 | **3** (VGPR and LDS both: 131,072 / 35,096 = 3.7) |
+
+Sources: launch bounds and `__shared__` lines per file; VGPR ranges from the PR #258 kernel table.[^01f-pr258][^01f-sml-k][^01f-bmm][^01f-ihc][^01f-idx]
+
+- **Launch-bounds floor.** None of these kernels passes a min-waves argument. The min-waves floor for a block of N threads is ceil(N / 32 / 4) (see `silicon/occupancy/launch-bounds-min-waves-floor.md` on the open branch [`idle/launch-bounds-min-waves-floor-2026-12-02`](https://github.com/BlivionIaG/rdna-hip-wiki/blob/idle/launch-bounds-min-waves-floor-2026-12-02/silicon/occupancy/launch-bounds-min-waves-floor.md), not merged). That is 2 for 256 threads and 1 for 128, so the compiler's VGPR budget stays at the 256 file maximum and the bound puts no pressure on these counts.
+- **One step from the next bucket (arithmetic).** SWA prefill (129) and DSA prefill (130) sit just above the 128 step. At ≤ 128 VGPR they would get 8 waves/SIMD: SWA 4 WG/WGP (LDS would allow 7) and DSA<4> 8 WG/WGP. `__launch_bounds__(256, 8)` or `(128, 8)` is above the floor, so the compiler would honour it and cap VGPRs at 128. Whether that spills is not checked. For the indexer prefill, cutting VGPRs alone gains nothing: LDS also caps it at 3 WG/WGP, so a fourth WG needs both LDS ≤ 32,768 B and VGPR ≤ 128.
+- **Grid fill (arithmetic, TP 4).** SWA prefill grid `(ceil(T/4), H_swa/4)` = `(T/4, 4)`, which is 4,096 CTAs at T = 4,096 against 36 WGP × 3 = 108 resident. DSA<4> grid `(T, 1)`. The indexer prefill grid is `(ceil(max_model_len/64), ceil(B/64))`. Its x dimension spans `max_model_len`, not the live length; tiles at or past the longest row write `-inf` and exit.[^01f-sml-host][^01f-idx]
+
+### Sparse MLA: prefill layout vs the `8b61c6ae` decode kernel
+
+- **Shared.** Same KV row (`[blocks, block_size, 576]` fp16) and the same lane map (lane `l` holds NoPE dims `16l…16l+15` and RoPE `2l, 2l+1`), 2 heads per wave, and the same `mla_fdot2_pair_f16` step (2 KV rows, then one online-softmax update).[^01f-sml-fdot2]
+- **Decode** keeps 1 wave per CTA. Each CTA loads every selected row itself, so at TP 4 (8 sparse heads/rank) each top-k row is read 4 times per token.
+- **DSA prefill<4>.** 4 waves share one LDS tile of 4 rows (each wave loads one row per step, double-buffered), so each top-k row is loaded **once per token for 8 heads**.[^01f-sml-k]
+- **SWA prefill.** One CTA = 4 consecutive query tokens × 4 heads. The tile walks the union of the 4 windows (`union_lo` = window start of token 0, `union_hi` = position of token 3), 8 rows per step, double-buffered, so one row load serves 16 (token, head) pairs. If the 4 tokens are not one request, a fallback loops per query: all 8 waves load, but only the 2 waves of that query compute.[^01f-sml-k]
+- **Selection (no env gate).** fp16 and `num_splits == 1` (more than 64 tokens, or KV ≤ 128) → SWA prefill if `H % 4 == 0` and T ≥ 32, else DSA<8> if `H % 16 == 0`, else DSA<4> if `H % 8 == 0`, else the decode kernel. bf16 always takes the decode kernel.[^01f-sml-host]
+- **Bank note (code reading, not ISA).** Both prefill kernels read LDS through the same `smem_u32[lane·8 + j]` pattern as decode: a lane stride of 8 dwords. That is conflict-free only if the compiler emits `ds_read_b128`; it is unverified without an ISA dump.
+- **Prefill vs decode bits (code reading).** SWA prefill pairs rows from `union_lo & ~1`; decode pairs from `kv_lo`. Since the softmax updates once per pair, the same token need not give bit-identical output on the two paths. The PR reports max diff against FP32 only (0.000488 SWA, 0.000244 DSA).[^01f-pr258]
+
+### Decode change (default on, no env)
+
+The fp16 decode now loads 2 rows into `s_kv_blk[2][72]`, syncs, runs `mla_fdot2_pair_f16` and syncs again: single-buffered, with 2 barriers per 2 rows. The old scalar double-buffered loop stays for bf16. `exp` became `exp2f(x · log2 e)` for fp16 and in the combine kernel for every dtype. So **Hy4 decode numerics changed** versus `8b61c6ae`, and the old 9 waves/SIMD bucket holds.[^01f-sml-fdot2][^01f-sml-k]
+
+### MLA BMM (`hy4_mla_bmm_f16_rdna2`)
+
+- Replaces `_bmm_out` (W_UK_T, W_UV) when `VLLM_RDNA_MLA_BMM_HIP=1`. The flag is a raw `os.environ` read at import in the **shared** `mla_attention.py`, with code default 0 (the Hy4 recipe sets 1). The hook checks fp16 dtypes and `hasattr(_rocm_C, "hy4_mla_bmm_f16_rdna2")` only, with **no arch check**, while the device kernels exist for gfx1030 only.[^01f-mla-hook][^01f-rec]
+- Sequential-K `fdot2` (BK 32, `k2` ascending), with no split-K, so the result is batch- and row-shift-invariant. `smallm` for M ≤ 16, `tiled` 64 × 64 above. Non-unit-stride inputs fall back to `torch::bmm_out`.[^01f-bmm]
+- **Banks (64 banks, arithmetic).** `tiled` reads `sA` (row stride 17) at 4 distinct `tm` values (banks 4·tm) and `sB` at 8 `tn` values (8·tn mod 64): conflict-free, as in the glue linear. `sA` stores hit `17r + 4q` mod 64, so r = 4, q = 0 meets r = 0, q = 1: 2-way on stores, once per K step against 16 read steps. The non-K-contiguous `B` transpose writes 16-bit values: 32 lanes land on 16 distinct dwords, two halves each. The cost of that is not verified.[^01f-bmm]
+
+### iHC vec8
+
+New default path when `H % 8 == 0` and `residual`, `res_active`, `norm_out`, `prev_x`, `rms_w` and `fn` are all 16-byte aligned. It runs 2 tokens × 1 stream per CTA (grid `((T+1)/2, 4)`, 128 threads), then a 256-thread reduce. Otherwise it takes the old fixed 16-split scalar path. Each path is batch-invariant on its own, but the **fp32 sum order differs between them, and the choice depends on run-time pointer alignment** (code reading).[^01f-ihc]
+
+### Default-on vs opt-in at `01ff11c8`
+
+| Item | State |
+|---|---|
+| SWA / DSA prefill, fp16 decode `fdot2` + `exp2f`, iHC vec8, indexer H = 16 prefill | **Default on**, no env, whenever Hy4-flash runs on gfx1030 (subject to the shape and alignment gates above) |
+| `VLLM_RDNA_MLA_BMM_HIP` | Code default 0 (raw `os.environ` at import, shared MLA layer, no arch gate); recipe `1`[^01f-mla-hook][^01f-rec] |
+| `VLLM_RDNA_ROCM_RMS_NORM` | Code default 0 (raw `os.environ` at import; gated on `IS_ROCM`, not on RDNA); recipe `1`. It routes FP16 RMSNorm to the existing fixed-block-dim `_rocm_C.rms_norm`.[^01f-rms][^01f-rec] |
+| `VLLM_HI2_MAX_TOKENS_PER_CALL` | Was a constant 1024; now raw `os.environ`, default 1024, floor 64; recipe 4096[^01f-hi2][^01f-rec] |
+| Recipe all-reduce | `VLLM_RDNA_AR=1`, `MAX_KB` 3072 → **6144**, `ONESHOT_KB` 3072 → **128**, `CHUNK_ALL=1`, so the recipe now **arms the two-shot mesh**. See [rdna-allreduce.md](../../silicon/interconnect/rdna-allreduce.md) (`01ff11c8` section).[^01f-rec] |
+
+### Hazards at `01ff11c8` (static read)
+
+1. **Not on `-O3`.** Still true for `rdna/hy4/*.cu`. Now also true for `indexer_mqa_logits.cu` (new prefill kernel) and `qsa_kvstream_rdna2.cu`. The PR VGPR counts are whatever the author's build type gave.[^01f-cmake]
+2. **Env hooks without an arch gate.** `VLLM_RDNA_MLA_BMM_HIP=1` on a non-gfx1030 build or device would launch a kernel with no device body (the same failure mode as hazard 5 below). `VLLM_RDNA_ROCM_RMS_NORM=1` is accepted on any ROCm. Both default off, recipe-only.
+3. **Alignment-dependent iHC path.** See above.
+4. **Two-shot now reached.** The Hy4 recipe is the only recipe at `01ff11c8` with `MAX_KB > ONESHOT_KB`. The two-shot body is gfx1030-only and the Python gate is `on_gfx10x()` (latent, as recorded at `8d141bdc`).
+5. Hazards 1–5 of the `8b61c6ae` list below still stand (router default flip, recipe-local `AR=1`, head-vs-head receipt for #253, recipe Engram comment, gfx1100 launches).
 
 ## Model facts used below
 
@@ -154,3 +236,17 @@ Three kernels: rolling n-gram hash ids (one thread per token × layer), a UVA lo
 [^mla-chunk]: [vllm/model_executor/layers/attention/mla_attention.py:322-335](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/attention/mla_attention.py#L322-L335).
 [^ar-chunk]: [vllm/distributed/device_communicators/rdna_all_reduce.py:476](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/distributed/device_communicators/rdna_all_reduce.py#L476), [L864-L891](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/distributed/device_communicators/rdna_all_reduce.py#L864-L891).
 [^recipe]: [tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env:1-102](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env#L1-L102) (Engram comment L8, `VLLM_RDNA_AR=1` L81, `HSA_FORCE_FINE_GRAIN_PCIE=1` L90); `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB` default [vllm/envs.py:1260-1261](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/envs.py#L1260-L1261).
+
+[^01f-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`01ff11c8`](https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) (2026-12-03 07:50 Paris, #258); range [`8b61c6ae...01ff11c8`](https://github.com/opengfx1030/vllm-rdna/compare/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a...01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) = `3a9a20c9` #254 (2026-12-02 21:23 Paris), `7222352d` #260 (2026-12-03 00:42), `212539e4` #259 (00:46), `01ff11c8` #258 (07:50).
+[^01f-pr258]: PR [#258](https://github.com/opengfx1030/vllm-rdna/pull/258) body (author): kernel table "Final ISA (gfx1030: VGPR / SGPR / LDS / spills / scratch)", ROCm 7.14.0, `archdiff.sh` gfx1030 5 CHANGED + 16 new / gfx1100 and gfx1200 0 diff, max diff vs FP32 per kernel. Not reproduced.
+[^01f-sml-fdot2]: `mla_expf` / `mla_fdot2_single_f16` / `mla_fdot2_pair_f16` [sparse_mla_fp16_rdna2.cu:95-250](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L95-L250); fp16 decode path `kUseFdot2` [sparse_mla_fp16_rdna2.cu:335-429](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L335-L429); combine `mla_expf<true>` [sparse_mla_fp16_rdna2.cu:557-649](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L557-L649).
+[^01f-sml-k]: DSA prefill [sparse_mla_fp16_rdna2.cu:651-786](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L651-L786); SWA prefill [sparse_mla_fp16_rdna2.cu:790-1012](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L790-L1012) (LDS [sparse_mla_fp16_rdna2.cu:815-819](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L815-L819), [sparse_mla_fp16_rdna2.cu:881-882](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L881-L882)).
+[^01f-sml-host]: Split rule and prefill dispatch [sparse_mla_fp16_rdna2.cu:1075-1163](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L1075-L1163).
+[^01f-bmm]: `hy4_mla_bmm_f16_smallm_kernel` [hy4_glue_rdna2.cu:356-481](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/hy4_glue_rdna2.cu#L356-L481), `hy4_mla_bmm_f16_tiled_kernel` [hy4_glue_rdna2.cu:484-645](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/hy4_glue_rdna2.cu#L484-L645), host [hy4_glue_rdna2.cu:840-903](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/hy4_glue_rdna2.cu#L840-L903).
+[^01f-ihc]: `ihc_pre_partial_vec8_kernel` [ihc_rdna2.cu:331-444](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/ihc_rdna2.cu#L331-L444), `ihc_boundary_reduce_vec8_kernel` [ihc_rdna2.cu:449-592](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/ihc_rdna2.cu#L449-L592), `ihc_head_reduce_vec8_kernel` [ihc_rdna2.cu:595-646](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/ihc_rdna2.cu#L595-L646), `vec8_ok` dispatch [ihc_rdna2.cu:741-770](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/hy4/ihc_rdna2.cu#L741-L770).
+[^01f-idx]: `paged_mqa_logits_prefill_h16_q64_kernel` [indexer_mqa_logits.cu:193-552](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/dsv4/indexer_mqa_logits.cu#L193-L552); H = 16 dispatch (`next_n == 1 && B >= 16`) [indexer_mqa_logits.cu:643-690](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna/dsv4/indexer_mqa_logits.cu#L643-L690).
+[^01f-cmake]: gfx1030 list [CMakeLists.txt:1820-1849](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt#L1820-L1849), `-O3` list [CMakeLists.txt:1892-1909](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt#L1892-L1909).
+[^01f-mla-hook]: [mla_attention.py:326-339](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/attention/mla_attention.py#L326-L339).
+[^01f-rms]: [vllm_c.py:19-43](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/kernels/vllm_c.py#L19-L43).
+[^01f-hi2]: [hi2_moe.py:38-40](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/quantization/hi2_moe.py#L38-L40).
+[^01f-rec]: [hy4-flash-hi2-tp4-rust.env:46-99](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env#L46-L99) (`VLLM_RDNA_ROCM_RMS_NORM` L48, `VLLM_HI2_MAX_TOKENS_PER_CALL` L61, `VLLM_RDNA_MLA_BMM_HIP` L75, AR L89-L94, `HSA_FORCE_FINE_GRAIN_PCIE` / `HSA_ENABLE_SDMA` L98-L99).

@@ -49,9 +49,30 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/8d141bdc80b3124315a4a1e52ab4485cb6974f5e/csrc/rocm/rdna_allreduce_hier.cuh
   - https://github.com/opengfx1030/vllm-rdna/blob/93c59de2b50ccea1b26f299e2ac5713861ffb2e3/vllm/distributed/device_communicators/rdna_all_reduce.py
   - https://github.com/opengfx1030/vllm-rdna/blob/93c59de2b50ccea1b26f299e2ac5713861ffb2e3/csrc/rocm/rdna_allreduce.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce_twoshot.cuh
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/distributed/device_communicators/rdna_all_reduce.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env
+  - https://github.com/opengfx1030/vllm-rdna/pull/258
+updated: 2026-12-03
 ---
 
 # gfx1030 push all-reduce (`rdna_ar`: one-shot, hier, two-shot mesh) — silicon lock
+
+## Update at dest `01ff11c8`: the Hy4 recipe arms the two-shot mesh (checked 2026-12-03 ~09:50 Europe/Paris)
+
+No all-reduce source changed in `8b61c6ae...01ff11c8`. `rdna_allreduce.cu`, `rdna_allreduce.cuh` and `rdna_allreduce_twoshot.cuh` are byte-identical to `8d141bdc`. `rdna_all_reduce.py` changed after `8d141bdc` only in #249 (island detection) and #253 (`CHUNK_ALL`). PR #258 changes **only the Hy4 recipe thresholds**, and that is enough for the two-shot kernel to run in a shipped recipe for the first time.[^01f-ar-tip][^01f-ar-rec]
+
+| Item | State at `01ff11c8` |
+|---|---|
+| Recipe | `hy4-flash-hi2-tp4-rust.env`: `VLLM_RDNA_AR=1`, `MAX_KB` 3072 → **6144**, `ONESHOT_KB` 3072 → **128**, `CHUNK_ALL=1`, `AR_BLOCKS=0`. It is the only recipe at this tip with `MAX_KB > ONESHOT_KB` (grep over `tools/rdna/recipes/`). *Historical @ `8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a`: 3072 / 3072, so `rdna_ar_pick_algo` never picked two-shot.*[^01f-ar-rec] |
+| Dispatch (unchanged code) | TP 4 group inside one PCIe island (with `VLLM_RDNA_AR_HIER=auto`, a group spanning two islands takes the hier path instead, with its own `HIER_MAX_KB`): > 128 KiB and ≤ 6144 KiB → `RDNA_AR_ALGO_TWOSHOT`; ≤ 128 KiB → flat one-shot. Above the gate, `CHUNK_ALL` loops in Python in 6144 KiB chunks, each two-shot, with any tail ≤ 128 KiB one-shot, plus one `copy_` per chunk.[^01f-ar-pick][^01f-ar-py] |
+| Payload arithmetic | Hy4 hidden 3072 × fp16 = 6 KiB per token: ≤ 21 tokens one-shot, 22–1,024 tokens two-shot, above 1,024 chunked. Decode steps stay one-shot. |
+| Launch / occupancy | `rdna_ar_twoshot_mesh<T><<<nblocks, 256>>>`, no `__launch_bounds__`, LDS 2 ints, no DOT. `nblocks` = 16 (≤ 512 KiB) or 32. It is a function of bytes and `blocks_cap` (`AR_BLOCKS=0`), so every rank picks the same value, which the per-block flag slots require.[^01f-ar-blocks][^01f-ar-2s] |
+| Staging | `stage_bytes = 2 · world · max_bytes`, with `max_bytes` = `capacity_kb` = flat gate (6144 KiB, no hier), so 2 × 4 × 6 MiB = **48 MiB per rank** at TP 4, up from 24 MiB at 3072 KiB (arithmetic). The PR states "+24 MiB staging/rank".[^01f-ar-stage][^01f-ar-pr] |
+| Numerics | The recipe comment claims a "0-ULP bit-exact FP32 reduction" (author, not re-checked here). The PR's Boot 2 (head minus 2-shot and `HI2_MAX_TOKENS=4096`) reports 8-window logits bit-identical to head B1 (`top1 = 1.000000`, `max_abs = 0.000000`).[^01f-ar-pr] |
+| Arch-guard hazard | **Unchanged, but now reached.** The kernel body is under `#if defined(__gfx1030__) \|\| !defined(__HIP_DEVICE_COMPILE__)`, and the Python gate is `on_gfx10x()` = substring `"gfx10"` in the GCN arch, which also matches gfx1031 / 1032 (and gfx101x). `HIP_SUPPORTED_ARCHS` still lists no gfx1031 / 1032, so this stays latent unless someone builds for them.[^01f-ar-2s][^01f-ar-gate] |
+| Serve lock | Recipe-scoped opt-in, like `flashnext-tp8-mtp2`. The global PYNCCL (`VLLM_RDNA_AR=0`) lock in [fork/serve-locks.md](../../fork/serve-locks.md) is untouched. |
 
 ## Current state at dest tip `8d141bdc`: opt-in two-shot mesh is back, uint4 one-shot push (checked 2026-11-27 ~09:50 Europe/Paris)
 
@@ -323,3 +344,12 @@ Primary sources for this page, cited inline as footnotes:
 [^t8d-hier-flags]: hier flag base: https://github.com/opengfx1030/vllm-rdna/blob/8d141bdc80b3124315a4a1e52ab4485cb6974f5e/csrc/rocm/rdna_allreduce_hier.cuh#LL53-L54
 [^t8d-cuh-push]: `RdnaArDirectPtr` and uint4 push: https://github.com/opengfx1030/vllm-rdna/blob/8d141bdc80b3124315a4a1e52ab4485cb6974f5e/csrc/rocm/rdna_allreduce.cuh#LL234-L252, https://github.com/opengfx1030/vllm-rdna/blob/8d141bdc80b3124315a4a1e52ab4485cb6974f5e/csrc/rocm/rdna_allreduce.cuh#LL309-L346
 [^t8d-cuh-bar]: single-block skip: https://github.com/opengfx1030/vllm-rdna/blob/8d141bdc80b3124315a4a1e52ab4485cb6974f5e/csrc/rocm/rdna_allreduce.cuh#LL352-L390
+[^01f-ar-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`01ff11c8`](https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) (2026-12-03 07:50 Paris, #258); range [`8b61c6ae...01ff11c8`](https://github.com/opengfx1030/vllm-rdna/compare/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a...01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) = `3a9a20c9` #254 (2026-12-02 21:23 Paris), `7222352d` #260 (2026-12-03 00:42), `212539e4` #259 (00:46), `01ff11c8` #258 (07:50). `git diff --stat 8d141bdc...01ff11c8` on the three AR sources: empty; on `rdna_all_reduce.py`: +59/−13 from `3e445d31` (#249) and `8b61c6ae` (#253).
+[^01f-ar-rec]: [hy4-flash-hi2-tp4-rust.env:84-99](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env#L84-L99).
+[^01f-ar-pick]: `rdna_ar_pick_algo` [rdna_allreduce.cu:298-310](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce.cu#L298-L310).
+[^01f-ar-py]: `resolve_gate_kb` [rdna_all_reduce.py:123-140](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/distributed/device_communicators/rdna_all_reduce.py#L123-L140); `should_use` / `all_reduce` chunk loop [rdna_all_reduce.py:864-891](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/distributed/device_communicators/rdna_all_reduce.py#L864-L891).
+[^01f-ar-blocks]: `rdna_ar_twoshot_blocks` [rdna_allreduce.cu:276-281](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce.cu#L276-L281).
+[^01f-ar-2s]: [rdna_allreduce_twoshot.cuh:98-104](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce_twoshot.cuh#L98-L104) (`RDNA_AR_2S_MAX_BLOCKS` [rdna_allreduce_twoshot.cuh:10](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce_twoshot.cuh#L10)).
+[^01f-ar-stage]: [rdna_allreduce.cu:147-150](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/rdna_allreduce.cu#L147-L150).
+[^01f-ar-gate]: [cuda_communicator.py:207-222](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/distributed/device_communicators/cuda_communicator.py#L207-L222); [rocm.py:254](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/platforms/rocm.py#L254), [rocm.py:373-374](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/platforms/rocm.py#L373-L374); `HIP_SUPPORTED_ARCHS` [CMakeLists.txt:55](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt#L55).
+[^01f-ar-pr]: PR [#258](https://github.com/opengfx1030/vllm-rdna/pull/258) body (author): recipe comment "+24 MiB staging/rank", Boot 2 `pair1_on` "bit-identical to B1". Not reproduced.
