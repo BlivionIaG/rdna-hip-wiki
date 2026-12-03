@@ -1,6 +1,6 @@
 ---
-title: "Engram INT8 tables over PCIe UVA (Hy4-flash, gfx1030) — dest `8b61c6ae`"
-updated: 2026-12-02
+title: "Host-mapped memory over PCIe UVA: Engram INT8 tables and QSA KV mirror (gfx1030) — dest `01ff11c8`"
+updated: 2026-12-03
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
   - https://github.com/opengfx1030/vllm-rdna/pull/253
@@ -10,8 +10,13 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/cuda_view.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env
   - https://github.com/fgroo/NoTensorStrata
+  - https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0
+  - https://github.com/opengfx1030/vllm-rdna/pull/254
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/docs/rdna2/tuning.md
 ---
-# Engram INT8 tables over PCIe UVA (Hy4-flash)
+# Host-mapped memory over PCIe UVA (Engram INT8 tables, QSA KV mirror)
 
 How the Hy4-flash Engram lookup reads host-pinned INT8 rows across PCIe from a gfx1030 kernel. Kernel and occupancy context is on [kernels/models/hy4-flash-hip.md](../../kernels/models/hy4-flash-hip.md). Up: [interconnect/](README.md)
 
@@ -35,6 +40,20 @@ Read at dest `8b61c6ae` on 2026-12-02. This is a code reading: no bandwidth or l
 - **Misses.** `h < 0` (dead / visual / pad) or a row outside this rank's range writes zeros without touching host memory.[^eng-k]
 - **Occupancy.** ≤ 34 VGPR (PR #253 range for the Engram kernels, ROCm 7.14) → 16 waves/SIMD; with no LDS the slot cap (64 single-wave WGs per WGP) binds. That is the right shape for hiding PCIe latency: many small independent waves.[^pr253]
 
+## QSA KV host mirror (dest `01ff11c8`)
+
+PR #254 (`3a9a20c9`) adds a second kernel family that dereferences host memory from the GPU: the Qwen4Exp QSA KV mirror. It is **opt-in** (`qsa_kv_resident_tokens`, default 0). Kernel occupancy is on [qwen4exp-flash-next-hip.md](../../kernels/models/qwen4exp-flash-next-hip.md). This is a code reading at `01ff11c8`, checked 2026-12-03; nothing was measured.[^c-01ff11c8-e]
+
+| Question | At `01ff11c8` |
+|---|---|
+| Allocation | Single rank: `hipHostMalloc(&p, n, hipHostMallocMapped)` + `hipHostGetDevicePointer`, zeroed, wrapped by `torch::from_blob` with `hipHostFree` as deleter. Replicated KV heads (for example TP 4 with 2 KV heads → pairs): the leader does `memfd_create` + `ftruncate`, and each rank does `mmap(MAP_SHARED)` + `hipHostRegister(hipHostRegisterMapped)` + `hipHostGetDevicePointer`. The fd goes to followers over an abstract AF_UNIX socket with `SCM_RIGHTS`. Fallback is 1 (no sharing) without `os.memfd_create` or the op, at TP 1, multi-node, or when TP is not a multiple of the KV head count.[^01f-e-alloc][^01f-e-memfd] |
+| Fine vs coarse | `hipHostMallocMapped` without `Coherent` / `NonCoherent` is the **default = fine-grained** row of [hip-craft.md](../hip-craft/hip-craft.md) §3.3. The `hipHostRegister` path is not in that table; treat its grain as **unknown** until `rocminfo` / the allocator is checked. The doc row says the feature **requires** `HSA_FORCE_FINE_GRAIN_PCIE=1` and `HSA_ENABLE_SDMA=0`. Code does not check either one. `flashnext-mtp2` and the other Flash-Next recipes already set both.[^01f-e-doc] |
+| Cache bits | Plain C++ loads and stores through `kv_v16` (`uint4`) pointers. No `__builtin_nontemporal_*`, `glc`, `slc` or `dlc`, so any bypass comes from the page's memory type, not the ISA. |
+| Coalescing | Miss copy: one wave per 4096-token HMA block, lane-strided 16-B loads, 4 in flight per lane. Stage copy: flat grid-stride 16-B vectors over the compacted block list. Prefill write: one 160-B record per head as 10 contiguous 16-B stores staged through LDS. PR author: this was 10.9× faster than 4-B writes over fine-grained PCIe.[^01f-e-pr] |
+| Sync | Stage prefetch runs on one `_stage_stream`. For each layer: record `_ev_attn_done[i]` on compute, the side stream waits, `qsa_kv_stage_copy_rdna2`, record `_ev_copy_done[next]`; compute waits on it before attention. The single 1-layer stage buffer is reused at offset 0, and the attn-done wait is what keeps layer i+1's copy from overwriting layer i's stage while attention still reads it. The last trunk layer does not prefetch MTP drafts, so the side stream is idle before a FULL cudagraph replay. Decode resolve and miss copy run on the current stream and are graph-recordable.[^01f-e-sync] |
+| Host-RAM accounting | The PR body says KFD charges each rank's userptr mapping against its 15/16 `MemTotal` cap even when the memfd is shared. `estimate_qsa_kvstream_budget` models that. Author's claim, not checked here.[^01f-e-pr] |
+| Arch | Gate is `on_gfx10x()` + op present. No device-side arch guard. |
+
 ## Take / Leave
 
 | Verdict | What |
@@ -57,3 +76,9 @@ Read at dest `8b61c6ae` on 2026-12-02. This is a code reading: no bandwidth or l
 [^recipe]: [tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env:90](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/tools/rdna/recipes/hy4-flash-hi2-tp4-rust.env#L90).
 [^pr253]: PR [#253](https://github.com/opengfx1030/vllm-rdna/pull/253) body: Engram kernels "17–34 VGPR, 26–57 SGPR, 0–368B LDS, 0 spills" (author, ROCm 7.14); `evicted_ms=+0` claim. Not reproduced.
 [^nts]: fgroo/NoTensorStrata README / notes at [`c08d2d15`](https://github.com/fgroo/NoTensorStrata/commit/c08d2d1504bcbb03d38cca8ece14e0e46f2c122c) (2026-12-02 RDNA2 sweep).
+[^c-01ff11c8-e]: opengfx1030/vllm-rdna `rdna_extras` head [`01ff11c8`](https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) (2026-12-03 07:50 Paris, #258); range [`8b61c6ae...01ff11c8`](https://github.com/opengfx1030/vllm-rdna/compare/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a...01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) = `3a9a20c9` #254 (2026-12-02 21:23 Paris), `7222352d` #260 (2026-12-03 00:42), `212539e4` #259 (00:46), `01ff11c8` #258 (07:50).
+[^01f-e-alloc]: `alloc_mapped_host_kv_rdna2` [qsa_kvstream_rdna2.cu:1138-1160](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1138-L1160); `map_fd_host_kv_rdna2` [qsa_kvstream_rdna2.cu:1176-1210](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1176-L1210).
+[^01f-e-memfd]: replica factor and memfd / `SCM_RIGHTS` exchange [qsa_kvstream.py:160-260](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py#L160-L260).
+[^01f-e-doc]: [tuning.md](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/docs/rdna2/tuning.md) (`qsa_kv_resident_tokens` row); recipe e.g. [flashnext-mtp2.env:66-67](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/tools/rdna/recipes/flashnext-mtp2.env#L66-L67).
+[^01f-e-pr]: PR [#254](https://github.com/opengfx1030/vllm-rdna/pull/254) body (author): prefill store `6,343.9 µs → 581.7 µs` LDS-coalesced; KFD 15/16 `MemTotal` note. Not reproduced.
+[^01f-e-sync]: [qsa_kvstream.py:504-507](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py#L504-L507), [qsa_kvstream.py:660-716](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py#L660-L716); copy kernels [qsa_kvstream_rdna2.cu:1031-1095](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1031-L1095).

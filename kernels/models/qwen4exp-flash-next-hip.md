@@ -1,5 +1,5 @@
 ---
-title: "Qwen3.8-Flash-Next / Qwen4Exp HIP — tip `8960a3bc`"
+title: "Qwen3.8-Flash-Next / Qwen4Exp HIP — dest `01ff11c8`"
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/34e2ebc52ade9dd314aa77f65fdcc792f133cb8c
   - https://github.com/opengfx1030/vllm-rdna/blob/34e2ebc52ade9dd314aa77f65fdcc792f133cb8c/csrc/rocm/rdna_fused_glue.cu
@@ -109,8 +109,45 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/rdna_ops.py
   - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env
   - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-w8a8-mtp4.env
+  - https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0
+  - https://github.com/opengfx1030/vllm-rdna/pull/254
+  - https://github.com/opengfx1030/vllm-rdna/pull/259
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/rdna_dense_int8.py
+updated: 2026-12-03
 ---
 # Qwen3.8-Flash-Next / Qwen4Exp HIP — tip `8960a3bc`
+
+## Update at dest `rdna_extras` @ `01ff11c8` (checked 2026-12-03)
+
+Two PRs in `8b61c6ae...01ff11c8` touch Qwen4Exp: #254 adds opt-in QSA KV host streaming, and #259 fixes a dense INT8 scratch bug that could give wrong outputs. #258 (Hy4) and #260 (tools) do not touch this model.[^c-01ff11c8]
+
+**QSA KV streaming (#254): opt-in, default off.** It activates only when `--additional-config '{"qsa_kv_resident_tokens": N}'` has N > 0. If that key is absent, it falls back to a raw `os.environ` read of `VLLM_RDNA_QSA_KV_RESIDENT_TOKENS` (default `"0"`). It then also needs `on_gfx10x()` and the compiled `qsa_kv_resolve_indices_rdna2` op. No recipe at `01ff11c8` sets either one.[^01f-q-cfg] The new file is in the gfx1030 HIP source list and **not** in the `-O3` list.[^01f-q-cmake] The kernels have no `__gfx1030__` guard, so the `"gfx10"` substring gate is the only arch check.
+
+Occupancy, using the PR author's ROCm 7.14 ISA (PR #254 body, not recompiled here; 0 spills, 0 scratch on all eight) plus wiki arithmetic (16-VGPR granule, 16 waves/SIMD cap, 64 wave slots and 128 KB LDS per WGP). The [launch-bounds floor](https://github.com/BlivionIaG/rdna-hip-wiki/blob/idle/launch-bounds-min-waves-floor-2026-12-02/silicon/occupancy/launch-bounds-min-waves-floor.md) `ceil(N/32/4)` is 1 / 2 / 8 waves per SIMD for 128 / 256 / 1024 threads; every count below clears it.[^01f-q-pr]
+
+| Kernel | Block / grid | VGPR (PR) | LDS | Waves/SIMD → WG/WGP | Notes |
+|---|---|---|---|---|---|
+| `write_streamed_int4_decode_kernel` | 128 | 24 → 32 | 0 | 16 → 16 (slot-bound) | Dual-write: host mirror + ring.[^01f-q-k] |
+| `write_streamed_int4_prefill_kernel<256,128>` | 128, grid = tokens | 43 → 48 | 160 B (`s_rec[40]` dwords) | 16 → 16 | Record = 128 B nibbles + 32 B half2 (scale, min). Only `rec_vec16` = 10 threads store one 16-B `uint4` each, so each 160-B record goes out as one contiguous run, with a byte fallback when misaligned.[^01f-q-pf] |
+| `write_streamed_int4_prefill_kernel<128,128>` | 128 | 28 → 32 | 80 B | 16 → 16 | |
+| `write_streamed_fp16_kernel` | 256, grid = tokens | 21 → 32 | 0 | 16 → 8 | `uint4` K and V copies.[^01f-q-k] |
+| `kv_resolve_raw_meta_kernel` / `kv_resolve_indices_meta_kernel` | **1024, grid 1** | 31 / 32 → 32 | 4,272 B static + dynamic (up to `sharedMemPerBlock`) | n/a: one WG = 32 waves on one WGP of 36 | Serial CLOCK made parallel. Host `TORCH_CHECK(warpSize == 32)`. Latency-bound by design.[^01f-q-res] |
+| `kv_copy_misses_multicu_kernel` | 256, grid = `multiProcessorCount` (**36 WGPs** on V620) | 31 → 32 | 0 | 8 waves per WG, about 1 WG per WGP | One wave per miss block, 4 × 16-B loads in flight per lane, stride 32 lanes: coalesced 512-B wave transactions over PCIe.[^01f-q-copy] |
+| `kv_stage_copy_compact_kernel` | 256, **grid 16** | 15 → 16 | 0 | 16 WGs = 16 of 36 WGPs at most | Flat 16-B grid-stride copy. The comment "16 CUs ... leaving 20 CUs" counts WGPs (36 = 16 + 20), not CUs.[^01f-q-stage] |
+
+- **DOT / WMMA.** None: these are copy and metadata kernels. The RHT int4 quant reuses the #238 Wave32 path.
+- **Host memory and sync** are covered on [engram-uva-pcie.md](../../silicon/interconnect/engram-uva-pcie.md#qsa-kv-host-mirror-dest-01ff11c8): `hipHostMalloc(Mapped)` or memfd + `hipHostRegister(Mapped)`, plain loads and stores, one side stream with per-layer events.
+- **Shared-path change.** `AttentionSpec.host_streamed` (VRAM page cost 0) is new. `hisparse_host_num_blocks is None` now returns `num_blocks` for host-resident tensors.[^01f-q-kvi]
+
+**Dense INT8 scratch aliasing fixed (#259, `212539e4`): a wrong-output bug.** `_SCRATCH` (introduced in #252 `0b3cc2e3`, so present at tips `8b61c6ae`, `3a9a20c9` and `7222352d`) was one flat buffer per device. Two live dequantized weights could alias it. The PR (author's analysis) lists four ways this went wrong:
+- `_rdna_shared_expert` w1 overwritten by w2
+- `_rdna_hc_mix` w_down overwritten by w_up at 17 ≤ M ≤ 63
+- a cudagraph captured at small M keeping a pointer that the eager `lm_head` grow then freed
+- the SharedExpertsRunner aux stream racing the main stream at 33 ≤ M ≤ 256
+
+It only matters with `VLLM_RDNA_DENSE_INT8=1` and `_ONLY=1` on gfx10x. Decode with M ≤ 16 takes the GEMV path and is unaffected. On Flash-Next the shared expert's W8A8 is skipped (`inter_tp` 160 % 64 ≠ 0), so the `hc_mix` and stream cases are the ones that apply. The fix keys `_SCRATCH` by `(device, stream_id, slot)`, keeps graph-captured buffers alive in `_PINNED_SCRATCH` when an eager resize replaces them, never caches capture-pool tensors, pre-sizes with `_MAX_NEED`, and passes `slot=0/1` at the two-weight call sites. Details are on [w8a8.md](../quant/w8a8.md).[^01f-q-259]
 
 ## Update at dest `rdna_extras` @ `ce6a7fd3` (checked 2026-11-30)
 
@@ -542,4 +579,14 @@ FA prefill leftover still first (`__launch_bounds__(*, 1)`). ticket-26 EXL3 `-cb
 [^ce6q-ops]: [vllm/model_executor/layers/rdna_ops.py:178-190](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/rdna_ops.py#L178-L190), [vllm/model_executor/layers/rdna_ops.py:242-263](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/rdna_ops.py#L242-L263); `select` [vllm/model_executor/layers/rdna_w8a8_rot.py:83-98](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/rdna_w8a8_rot.py#L83-L98) @ `ce6a7fd3`.
 [^ce6q-recipes]: [tools/rdna/recipes/flashnext-w8a8-mtp2.env:22-25](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-w8a8-mtp2.env#L22-L25), [tools/rdna/recipes/flashnext-w8a8-mtp4.env:16-21](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-w8a8-mtp4.env#L16-L21), [tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env:8-35](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env#L8-L35), [tools/rdna/serve_rdna.sh:298-299](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/serve_rdna.sh#L298-L299) @ `ce6a7fd3`; base `MAXBAT=4096` at [`b473bbad` offload env L25](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env#L25).
 [^ce6q-wna]: `_apply_cached_moe` / `_apply_cached_moe_w4a8` @ `ce6a7fd3`: [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:388-520](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L388-L520), [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:530-620](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L530-L620).
-
+[^c-01ff11c8]: opengfx1030/vllm-rdna `rdna_extras` head [`01ff11c8`](https://github.com/opengfx1030/vllm-rdna/commit/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) (2026-12-03 07:50 Paris, #258); range [`8b61c6ae...01ff11c8`](https://github.com/opengfx1030/vllm-rdna/compare/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a...01ff11c860a1442790c6206ca9e6b0d7cdacb3a0) = `3a9a20c9` #254 (2026-12-02 21:23 Paris), `7222352d` #260 (2026-12-03 00:42), `212539e4` #259 (00:46), `01ff11c8` #258 (07:50).
+[^01f-q-cfg]: [qsa_kvstream.py:79-113](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py#L79-L113); doc row [tuning.md](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/docs/rdna2/tuning.md).
+[^01f-q-cmake]: source list [CMakeLists.txt:1823](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt#L1823); `-O3` list [CMakeLists.txt:1899-1908](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/CMakeLists.txt#L1899-L1908).
+[^01f-q-pr]: PR [#254](https://github.com/opengfx1030/vllm-rdna/pull/254) body, "Final ISA (VGPR / SGPR / LDS / spills / scratch)" column, ROCm `7.14.60850` (author). Not recompiled; no hipcc 5.7.1 build was done for this note.
+[^01f-q-k]: [qsa_kvstream_rdna2.cu:45-49](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L45-L49); decode [qsa_kvstream_rdna2.cu:162](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L162); fp16 [qsa_kvstream_rdna2.cu:296-340](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L296-L340); launches [qsa_kvstream_rdna2.cu:1263](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1263), [qsa_kvstream_rdna2.cu:1284](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1284), [qsa_kvstream_rdna2.cu:1343](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1343).
+[^01f-q-pf]: [qsa_kvstream_rdna2.cu:217-231](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L217-L231), store [qsa_kvstream_rdna2.cu:270-282](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L270-L282).
+[^01f-q-res]: [qsa_kvstream_rdna2.cu:645](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L645), [qsa_kvstream_rdna2.cu:834-835](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L834-L835); launch and LDS cap [qsa_kvstream_rdna2.cu:1405-1420](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1405-L1420); `calc_resolve_lds_cap` [qsa_kvstream_rdna2.cu:1103-1115](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1103-L1115).
+[^01f-q-copy]: [qsa_kvstream_rdna2.cu:1031-1069](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1031-L1069); grid [qsa_kvstream_rdna2.cu:1427-1429](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1427-L1429).
+[^01f-q-stage]: [qsa_kvstream_rdna2.cu:1076-1095](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1076-L1095); launch [qsa_kvstream_rdna2.cu:1547-1551](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1547-L1551).
+[^01f-q-kvi]: [kv_cache_interface.py:1704-1709](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/v1/kv_cache_interface.py#L1704-L1709); [`3a9a20c9` diff](https://github.com/opengfx1030/vllm-rdna/commit/3a9a20c981ffd9ea5b6dea779d11e532434f4b71).
+[^01f-q-259]: [`212539e4`](https://github.com/opengfx1030/vllm-rdna/commit/212539e42d6f6937038249c7f010341e769d68e4) / PR [#259](https://github.com/opengfx1030/vllm-rdna/pull/259) body (author's failure analysis and PPL figures, not reproduced); [rdna_dense_int8.py:79-191](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/rdna_dense_int8.py#L79-L191).
