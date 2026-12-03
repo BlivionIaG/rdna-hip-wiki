@@ -1,6 +1,7 @@
 ---
 title: "Qwen3.8-Flash-Next / Qwen4Exp HIP — dest `01ff11c8`"
 sources:
+  - https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af
   - https://github.com/opengfx1030/vllm-rdna/commit/34e2ebc52ade9dd314aa77f65fdcc792f133cb8c
   - https://github.com/opengfx1030/vllm-rdna/blob/34e2ebc52ade9dd314aa77f65fdcc792f133cb8c/csrc/rocm/rdna_fused_glue.cu
   - https://github.com/opengfx1030/vllm-rdna/commit/ddb69e64f4941085dc2fb76bacd86096511c8fdf
@@ -147,7 +148,7 @@ Occupancy, using the PR author's ROCm 7.14 ISA (PR #254 body, not recompiled her
 - a cudagraph captured at small M keeping a pointer that the eager `lm_head` grow then freed
 - the SharedExpertsRunner aux stream racing the main stream at 33 ≤ M ≤ 256
 
-It only matters with `VLLM_RDNA_DENSE_INT8=1` and `_ONLY=1` on gfx10x. Decode with M ≤ 16 takes the GEMV path and is unaffected. On Flash-Next the shared expert's W8A8 is skipped (`inter_tp` 160 % 64 ≠ 0), so the `hc_mix` and stream cases are the ones that apply. The fix keys `_SCRATCH` by `(device, stream_id, slot)`, keeps graph-captured buffers alive in `_PINNED_SCRATCH` when an eager resize replaces them, never caches capture-pool tensors, pre-sizes with `_MAX_NEED`, and passes `slot=0/1` at the two-weight call sites. Details are on [w8a8.md](../quant/w8a8.md).[^01f-q-259]
+It only matters with `VLLM_RDNA_DENSE_INT8=1` and `_ONLY=1` on gfx10x. Only steps with M ≤ 16 rows take the GEMV path and are unaffected. Batched decode and MTP spec-verify steps with M > 16 (for example 8 requests × 3 verify tokens = 24 on an MTP2 recipe) use the scratch and are suspect too, from #252 `0b3cc2e3` up to #259 `212539e4`. *Historical @ `01ff11c860a1442790c6206ca9e6b0d7cdacb3a0`: this said decode was unaffected.*[^c-b71ef50a-259] On Flash-Next the shared expert's W8A8 is skipped (`inter_tp` 160 % 64 ≠ 0), so the `hc_mix` and stream cases are the ones that apply. The fix keys `_SCRATCH` by `(device, stream_id, slot)`, keeps graph-captured buffers alive in `_PINNED_SCRATCH` when an eager resize replaces them, never caches capture-pool tensors, pre-sizes with `_MAX_NEED`, and passes `slot=0/1` at the two-weight call sites. Details are on [w8a8.md](../quant/w8a8.md).[^01f-q-259]
 
 ## Update at dest `rdna_extras` @ `ce6a7fd3` (checked 2026-11-30)
 
@@ -590,3 +591,4 @@ FA prefill leftover still first (`__launch_bounds__(*, 1)`). ticket-26 EXL3 `-cb
 [^01f-q-stage]: [qsa_kvstream_rdna2.cu:1076-1095](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1076-L1095); launch [qsa_kvstream_rdna2.cu:1547-1551](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu#L1547-L1551).
 [^01f-q-kvi]: [kv_cache_interface.py:1704-1709](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/v1/kv_cache_interface.py#L1704-L1709); [`3a9a20c9` diff](https://github.com/opengfx1030/vllm-rdna/commit/3a9a20c981ffd9ea5b6dea779d11e532434f4b71).
 [^01f-q-259]: [`212539e4`](https://github.com/opengfx1030/vllm-rdna/commit/212539e42d6f6937038249c7f010341e769d68e4) / PR [#259](https://github.com/opengfx1030/vllm-rdna/pull/259) body (author's failure analysis and PPL figures, not reproduced); [rdna_dense_int8.py:79-191](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/rdna_dense_int8.py#L79-L191).
+[^c-b71ef50a-259]: Rows-per-step correction, written at dest head [`b71ef50a`](https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af): PR [#259](https://github.com/opengfx1030/vllm-rdna/pull/259) (author's analysis) keys the failure modes on M, the rows in a step (`_rdna_hc_mix` overwrite 17 ≤ M ≤ 63, SharedExpertsRunner stream race 33 ≤ M ≤ 256; its M=24 repro also uses graph capture), not on prefill vs decode. The fix [`212539e4`](https://github.com/opengfx1030/vllm-rdna/commit/212539e42d6f6937038249c7f010341e769d68e4) is an ancestor of `b71ef50a`; the bug entered with #252 [`0b3cc2e3`](https://github.com/opengfx1030/vllm-rdna/commit/0b3cc2e3a501957294b99c2b5697ff8dd3d7c44f).
