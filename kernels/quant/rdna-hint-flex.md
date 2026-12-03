@@ -25,6 +25,13 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/CMakeLists.txt
   - https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/vllm/model_executor/layers/quantization/rdna_hint_flex.py
   - https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/tools/rdna/recipes/27b-hi2-tp2.env
+  - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/pull/231
+  - https://github.com/opengfx1030/vllm-rdna/pull/240
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/rdna_hint_flex_dense_gemm_table.cuh
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex_names.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu
 ---
 # rdna_hint_flex (HadamardINT2-FP16 v3.2) on gfx1030 — kernel contract
 
@@ -119,6 +126,13 @@ Dispatch:[^n-table][^n-cuh][^n-composite]
 
 `act_transform_kernel<PI, SILU>` can take the [M, 2K] gate|up output and compute silu(gate)·up inside the input transform of the down projection; needs the transform, F16 mode and K % 64 == 0. Gate `RDNA_HINT_FLEX_FUSE_SILU=1` (default off; recipe sets 1).[^n-silu][^n-pysilu][^n-recipe]
 
+## Dest @ `b473bbad`: five TP = 1 27B dense prefill slots (#231), v4 split out as `hi2` (#240) (read 2026-11-30)
+
+Dest moved `53f15741` → `b473bbad`.[^b47-tip]
+- **Dense prefill GEMM table.** PR #231 adds five `Slot`s to `kSlots` for the TP = 1 Qwen3.8-27B shapes `(n, k)` = (5120, 6144), (5120, 17408), (14336, 5120), (16384, 5120) and (34816, 5120). Each covers M 288–4096 with `count` = 6 anchors at M 384…2048, and picks design ids 0–3. The designs themselves are unchanged. PR #231 calls the ISA bit-identical and lists the six designs at 119–232 VGPR, 27–30 SGPR, 27,648–49,152 B LDS, 0 spills, 0 scratch (ROCm 7.14.0). For the per-design occupancy, see the `2c6d5d45` table below. The source comments next to each anchor carry timings, which are not copied here.[^b47-tab][^b47-pr231]
+- **Gate unchanged.** The table only acts when the hint-flex dense prefill GEMM is selected (`RDNA_HINT_FLEX_PREFILL_GEMM`; the code default is still rocBLAS, see below).[^b47-env]
+- **`hi2` v4.0/v4.1 is a separate quant method** (`--quantization hi2`, read alias `rdna_hint_flex_v4`). Its kernels are in `hi2_rdna2.cu`, not in `rdna_hint_flex_rdna2.cu`: a 1D FWHT-128 activation transform, INT2/3/4 width buckets, and A8 `sdot4` / A16 `fdot2` MoE kernels. Occupancy is on [inkling2-mini-hip.md](../models/inkling2-mini-hip.md) (`b473bbad` update). `rdna_hint_flex_names.py` now calls `rdna_hint_flex` "the legacy v3.2 name".[^b47-names]
+
 ## Take / Leave
 
 - **Take:** per-row mixed 2/4/8-bit codes with per-block (lo, step) bytes feed both packed DOTs: `fdot2` after an exact fp16 decode, or `sdot4` directly on spread codes with a `sumq` correction. This is a third pattern next to W4A16 (`fdot2`) and W4A8 (`sdot4`): [w4a16.md](w4a16.md), [w4a8.md](w4a8.md).[^worddot][^i8dot]
@@ -184,3 +198,8 @@ Dispatch:[^n-table][^n-cuh][^n-composite]
 [^n-g2auto]: [rdna_hint_flex_rdna2.cu:2091–2098](https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/csrc/rocm/rdna_hint_flex_rdna2.cu#L2091-L2098) @ 2c6d5d450d0c74893ae8c10daee8352dac234e11.
 [^n-g2env]: [rdna_hint_flex_rdna2.cu:2041–2072](https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/csrc/rocm/rdna_hint_flex_rdna2.cu#L2041-L2072) @ 2c6d5d450d0c74893ae8c10daee8352dac234e11.
 [^n-silu]: [rdna_hint_flex_rdna2.cu:120–141, 2451–2466, 2784–2788](https://github.com/opengfx1030/vllm-rdna/blob/2c6d5d450d0c74893ae8c10daee8352dac234e11/csrc/rocm/rdna_hint_flex_rdna2.cu#L2784-L2788) @ 2c6d5d450d0c74893ae8c10daee8352dac234e11.
+[^b47-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`b473bbad`](https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d), "fix(rdna2): align MoE routes over the global expert count under EP (#232)", committed 2026-11-30 07:50 Europe/Paris; range [`53f15741...b473bbad`](https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d) (29 commits: #231, #237, #238, #239, #240, #241, #242, #244, #245, #236, #234, #233, #232). Read 2026-11-30 ~10:00 Paris (`git fetch`). No compile on the box: VGPR/SGPR counts are quoted from the PR bodies, whose authors built with ROCm **7.14.0** (`/opt/rocm/core-7.14`, `llvm-readobj --notes`).
+[^b47-tab]: `struct Slot { n, k, m_lo, m_hi, count, anchors }` and the five new `kAnchors_*` / `kSlots` rows @ `b473bbad`: [csrc/rocm/rdna_hint_flex_dense_gemm_table.cuh:22-25](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/rdna_hint_flex_dense_gemm_table.cuh#L22-L25), [L227-L285](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/rdna_hint_flex_dense_gemm_table.cuh#L227-L285).
+[^b47-pr231]: PR [#231](https://github.com/opengfx1030/vllm-rdna/pull/231) (merged `506b3469` 2026-11-28 23:29 Paris), ISA row `vllm::rdna_hint_flex::gemm::gemm_kernel<...>` (×6 designs), ROCm 7.14.0.
+[^b47-env]: `_prefill_gemm_from_env` (`RDNA_HINT_FLEX_PREFILL_GEMM`) @ `b473bbad`: [vllm/model_executor/layers/quantization/rdna_hint_flex.py:86-93](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex.py#L86-L93).
+[^b47-names]: `HI2_QUANT_METHOD`, `HI2_QUANT_METHOD_ALIASES` @ `b473bbad`: [rdna_hint_flex_names.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex_names.py); kernels [csrc/rocm/hi2_rdna2.cu](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu).

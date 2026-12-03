@@ -9,14 +9,54 @@ sources:
   - https://github.com/BlivionIaG/rdna-hip-wiki/pull/29
   - https://github.com/vllm-project/vllm/pull/41394
   - https://github.com/opengfx1030/vllm-rdna/blob/e131562936f9c6f27c26449b00aaaeeb34159b4c/csrc/rocm/moe_resident_decode.cu
+  - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/pull/238
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_fp16_kv_cache.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/qsa_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/v1/attention/ops/int4_fp16_kv_layout.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt
+  - https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh
 ---
 # INT4 KV cache with FP16 block scales on gfx1030: read-path silicon notes
+
+## Update at dest `rdna_extras` @ `b473bbad`: `int4_fp16_block` v2 (RHT + half2), #238 (checked 2026-11-30)
+
+Dest moved `53f15741` → `b473bbad`.[^b47-tip] PR #238 rewrites the existing format in place. The cache dtype `int4_fp16_block` is still opt-in, but **anyone who already runs it gets v2 with no flag**, and RHT on K is on by default.[^b47-pr238][^b47-rhtenv]
+
+**Record v2.** `[D/2 payload | D/32 uint32 half2(scale, min)]`: codes are unsigned 0..15 (low nibble first), dequant is `code · scale + min` through the `0x6400` magic and one `__hfma2`. Record bytes are `D/2 + 4·D/32` = **80 B** at D = 128 and **160 B** at D = 256 (was 72 / 144 B with the uint16 word; arithmetic), so the int4 cache needs about 11% more bytes per token than before.[^b47-hdr][^b47-pyrec]
+
+**RHT on K.** `rdna2_rht32_lane` flips signs from `0x9E3779B9 ^ group·0x85EBCA6B`, runs a 5-stage Walsh–Hadamard butterfly over `__shfl_xor` (no LDS) and scales by 1/√32. The writer rotates K only (V is not rotated). Every reader rotates Q the same way: FA decode 128/256 and the new register decode (`rdna2_rht32_shared` on `sQ`), FA GQA prefill (per lane), and QSA sparse decode.[^b47-rht][^b47-wr][^b47-fa-rht][^b47-qsa-rht] `VLLM_RDNA_INT4_KV_RHT` (default `"1"`) is read with raw `os.environ` in `int4_fp16_kv_layout.py`; it is **not** in `vllm/envs.py`.[^b47-rhtenv]
+
+**Occupancy first.** VGPR counts are the PR #238 author's ROCm 7.14.0 `llvm-readobj` figures (`d295dd7e`); not recompiled here. Waves/SIMD use the [vgpr-occupancy.md](../../silicon/occupancy/vgpr-occupancy.md) ladder (`min(16, floor(1024 / alignTo(v, 16)))`), WG/WGP = min(VGPR term, 131,072 B / LDS). The last two columns are arithmetic.[^b47-pr238]
+
+| Kernel | Block | `__launch_bounds__` / `waves_per_eu` | LDS per WG | VGPR → waves/SIMD | WG/WGP |
+|---|---|---|---|---|---|
+| `fa_decode_paged_splitk_int4_reg_kernel<128>` (new; `vector8` path) | 128 (4 waves) | `(128)` / `(4, 8)` | 5,640 B static: `sQ` 256 + `sScore` 128 + `sP` 128 + `s_int4_data`/`_scales` 2 × 512 + `sReduce` 8 × 128 × 4 = 4,096 + 8 | 83 → 96 → 10 | **10** (VGPR; LDS 23) |
+| `…_int4_reg_kernel<256>` | 128 | `(128)` / `(4, 8)` | 5,896 B (`sQ` 512, `sReduce` 4 × 256 × 4) | 102 → 112 → 9 | **9** (VGPR; LDS 22) |
+| `fa_decode_paged_splitk_kernel<uint8, …, int4>` D = 128 (fallback, non-`vector8`) | 128 | `(128)` / `(4, 8)` | 2,560 static + 35,348 dynamic = 37,908 B | 61 → 64 → 16 | **3** (LDS) |
+| `fa_decode_paged_splitk_kernel_256<…, int4>` D = 256 (fallback) | 256 (8) | `(256)` / `(4, 8)` | 1,280 + 34,468 = 35,748 B | 61 → 64 → 16 | **3** (LDS; VGPR 8) |
+| `fa_prefill_paged_varlen_gqa_kernel<128, {2,1}, {8,16}, int4>` | 256 (8) | `(256, 1)` | 640 static + 13,824 dynamic = 14,464 B | 72 → 80 → 12 | **6** (VGPR; LDS 9) |
+| `…_gqa_kernel<256, …, int4>` | 256 | `(256, 1)` | 640 + 26,112 = 26,752 B | 78–81 → 80/96 → 12/10 | **4** (LDS; VGPR 6/5) |
+| `write_int4_fp16_block_kernel` | 128 | `(128)` | 0 | 24 → 32 → 16 | not bound |
+| `write_int4_fp16_prefill_kernel<128/256, 128>` | 128 | `(Threads)` | 0 | 37 / 32 → 48 / 32 → 16 (cap) | not bound |
+
+Dynamic LDS is the host formula: decode `d·2 + bc·(d+8)·2·2 + bc·4 + (d/32+1)·4` with BC = 64 / BC_256 = 32; GQA prefill `16·D·2 + 16·(D+8)·2·2 + 16·16·4`.[^b47-fa-disp][^b47-fa-gqa]
+
+- **What moved.** The `vector8` decode used to run the LDS-staged split-K kernel, which is LDS-bound at 3 WG/WGP. It now runs the register-streaming kernel: 4 waves, 4-token batches straight from global memory, and an `sReduce` epilogue. That makes it VGPR-bound at 10 (D = 128) or 9 (D = 256) WG/WGP (arithmetic). The non-`vector8` fallback keeps the old kernel (+5 VGPR, same rung).[^b47-fa-reg][^b47-fa-disp][^b47-pr238]
+- **Builtins.** QK is `__builtin_amdgcn_fdot2` on dequantized half2; PV is fp32 FMA. There is no `sdot4` on the int4 path.[^b47-fa-reg]
+- **QSA.** PR #238 lists `qsa_sparse_paged_gqa_splitk_kernel<16, {136,264}>` INT4 at 62–78 VGPR with **44–50 SGPR spills** (0 VGPR spills, 0 B scratch). Its "before" column already had 0..48.[^b47-pr238]
+- **Build.** `int4_fp16_kv_cache.cu` (the writers) joins the per-file `-O3` list. The readers `fa_rdna2.cu` and `qsa_rdna2.cu` are not on it.[^b47-cmake]
+
+*Historical (v1, through `53f15741`):* the record was `[D/2 payload | D/32 uint16]`, with the word `(fp16_bits(scale) & 0xfff0) | zp`, dequant `(code − zp) · scale` clamped to the fp16 range, and no RHT. The **Layout** section below describes v1.[^b47-old]
 
 State at dest `rdna_extras` @ `2d461709` (merge of #138, 2026-10-25 13:12 UTC+1), checked 2026-10-25.[^c-2d461709] The format is opt-in; defaults are unchanged.[^pr138]
 
 ## Layout
 
-One record per (block, slot, head): `D/2` payload bytes (two INT4 codes per byte, low nibble first) followed by `D/32` uint16 scale words. Each scale word is `(fp16_bits(scale) & 0xfff0) | zp`: an FP16 scale with its low 4 mantissa bits cleared, plus a 4-bit zero-point. One scale covers 32 contiguous head-dim channels. Dequant is `(code - zp) * scale`, clamped to the FP16 range. The scale words are a view on the tail of the same pages, not a separate allocation.[^f-layout]
+*Historical (v1, through `53f15741`; replaced by v2 in #238, see the `b473bbad` update above):* One record per (block, slot, head): `D/2` payload bytes (two INT4 codes per byte, low nibble first) followed by `D/32` uint16 scale words. Each scale word is `(fp16_bits(scale) & 0xfff0) | zp`: an FP16 scale with its low 4 mantissa bits cleared, plus a 4-bit zero-point. One scale covers 32 contiguous head-dim channels. Dequant is `(code - zp) * scale`, clamped to the FP16 range. The scale words are a view on the tail of the same pages, not a separate allocation.[^f-layout]
 
 The header warns that a kernel reading these bytes as FP16 gets finite, plausible, silently wrong numbers instead of a fault, so every consumer must identify the layout from the descriptor, never from a dtype.[^f-layout]
 
@@ -66,3 +106,17 @@ Not on the board. VLLM_FORK_Manager will add it only if a V620 measurement shows
 [^f-qsa-pv]: [`qsa_rdna2.cu` L1240-L1257 @ `2d461709`](https://github.com/opengfx1030/vllm-rdna/blob/2d461709e2bf864f85b23ede1f5171f122f13407/csrc/rocm/qsa_rdna2.cu#L1240-L1257).
 [^vpr-41394]: vLLM [PR #41394](https://github.com/vllm-project/vllm/pull/41394), native W4A16 kernel for AMD RDNA3 (gfx1100), nibble `| 0x64006400` dequant.
 [^f-moe-resident]: opengfx1030/vllm-rdna `csrc/rocm/moe_resident_decode.cu` @ [`e131562936f9c6f27c26449b00aaaeeb34159b4c`](https://github.com/opengfx1030/vllm-rdna/blob/e131562936f9c6f27c26449b00aaaeeb34159b4c/csrc/rocm/moe_resident_decode.cu) (`0x64006400` magic, `0x64086408` bias), also summarized in [skinny-gemm.md](../gemm-moe/skinny-gemm.md).
+[^b47-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`b473bbad`](https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d), "fix(rdna2): align MoE routes over the global expert count under EP (#232)", committed 2026-11-30 07:50 Europe/Paris; range [`53f15741...b473bbad`](https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d) (29 commits: #231, #237, #238, #239, #240, #241, #242, #244, #245, #236, #234, #233, #232). Read 2026-11-30 ~10:00 Paris (`git fetch`). No compile on the box: VGPR/SGPR counts are quoted from the PR bodies, whose authors built with ROCm **7.14.0** (`/opt/rocm/core-7.14`, `llvm-readobj --notes`).
+[^b47-pr238]: PR [#238](https://github.com/opengfx1030/vllm-rdna/pull/238) "perf(rdna2): upgrade int4_fp16_block (RHT + half2) and add W8A8 sdot4 int8_fp16_block KV cache" (head `d295dd7e`, merged as `32358dda` 2026-11-29 09:25 Paris). ISA table (VGPR / SGPR / spills / scratch / LDS) from the PR body, ROCm 7.14.0 build.
+[^b47-hdr]: Record layout header @ `b473bbad`: [int4_kv_layout_common.cuh:1-31](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh#L1-L31); `Int4KvLayout.use_rht` [L56-L62](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh#L56-L62); `unpack_meta_word` / `int4_pair_from_meta` [L119-L139](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh#L119-L139).
+[^b47-pyrec]: `record_bytes = head_size // 2 + 4 * (head_size // 32)` @ `b473bbad`: [vllm/v1/attention/ops/int4_fp16_kv_layout.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/v1/attention/ops/int4_fp16_kv_layout.py).
+[^b47-rht]: `rdna2_rht32_lane` / `rdna2_rht32_shared` @ `b473bbad`: [int4_kv_layout_common.cuh:79-108](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh#L79-L108).
+[^b47-wr]: Writer RHT on K only (`use_rht && kind == 0`) @ `b473bbad`: [int4_fp16_kv_cache.cu:20-30](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_fp16_kv_cache.cu#L20-L30); kernels [L83-L150](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_fp16_kv_cache.cu#L83-L150).
+[^b47-fa-rht]: Q rotation in FA readers @ `b473bbad`: decode 128 [fa_rdna2.cu:365-368](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L365-L368), decode 256 [L682-L685](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L682-L685), GQA prefill [L4101-L4112](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L4101-L4112), register decode [L5194-L5200](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L5194-L5200).
+[^b47-qsa-rht]: QSA Q rotation @ `b473bbad`: [qsa_rdna2.cu:1104-1112](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/qsa_rdna2.cu#L1104-L1112); `make_layout(..., use_rht)` [L2254-L2282](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/qsa_rdna2.cu#L2254-L2282).
+[^b47-rhtenv]: `int4_kv_rht_enabled()` reads `VLLM_RDNA_INT4_KV_RHT` (default `"1"`) @ `b473bbad`: [int4_fp16_kv_layout.py:44-51](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/v1/attention/ops/int4_fp16_kv_layout.py#L44-L51).
+[^b47-fa-reg]: `fa_decode_paged_splitk_int4_reg_kernel` (128 threads, `waves_per_eu(4, 8)`, LDS arrays) @ `b473bbad`: [fa_rdna2.cu:5139-5200](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L5139-L5200); old LDS-staged kernel and its static arrays [L304-L360](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L304-L360), [L626-L678](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L626-L678).
+[^b47-fa-disp]: INT4 decode dispatch (`vector8` → register kernel, else LDS kernel + dynamic `smem`) @ `b473bbad`: [fa_rdna2.cu:5533-5574](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L5533-L5574); `BC = 64`, `BC_256 = 32` [L96-L97](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L96-L97).
+[^b47-fa-gqa]: INT4 GQA prefill launch (`smem` formula, 256 threads) @ `b473bbad`: [fa_rdna2.cu:5420-5436](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L5420-L5436); kernel `__launch_bounds__(256, 1)` and static arrays [L3995-L4135](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L3995-L4135).
+[^b47-cmake]: gfx1030 source list and per-file `-O3` list @ `b473bbad`: [CMakeLists.txt:1790-1800](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1790-L1800), [L1886-L1899](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1886-L1899).
+[^b47-old]: v1 layout @ `53f15741`: [int4_kv_layout_common.cuh:6-13](https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh#L6-L13), `clean_scale = word & 0xfff0`, `zp = word & 15` [L85-L95](https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh#L85-L95).

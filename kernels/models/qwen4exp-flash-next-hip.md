@@ -92,8 +92,30 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/docs/rdna2/tuning.md
   - https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/rdna_fused_glue.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/qsa_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d
+  - https://github.com/opengfx1030/vllm-rdna/pull/232
+  - https://github.com/opengfx1030/vllm-rdna/pull/234
+  - https://github.com/opengfx1030/vllm-rdna/pull/236
+  - https://github.com/opengfx1030/vllm-rdna/pull/237
+  - https://github.com/opengfx1030/vllm-rdna/pull/238
+  - https://github.com/opengfx1030/vllm-rdna/pull/239
+  - https://github.com/opengfx1030/vllm-rdna/pull/233
 ---
 # Qwen3.8-Flash-Next / Qwen4Exp HIP — tip `8960a3bc`
+
+## Update at dest `rdna_extras` @ `b473bbad` (checked 2026-11-30)
+
+Dest moved `53f15741` → `b473bbad` (29 commits).[^b47-tip] What reaches Qwen3.8-Flash-Next / Qwen4Exp:
+- **Default-on, no flag**
+  - **int4 KV v2 (#238).** It applies only to runs that already use `--kv-cache-dtype int4_fp16_block`: the record goes from 72 to 80 B at D = 128, K is RHT-rotated (`VLLM_RDNA_INT4_KV_RHT=1`), and the QSA and FA readers rotate Q to match. Occupancy is on [kv-int4-fp16-block.md](../attention/kv-int4-fp16-block.md).[^b47-kv]
+  - **EP route alignment (#232, Python only).** `rdna2_w4a16_moe` and `rdna2_mxfp4_moe` now pass the **global** expert count to `moe_align_block_size`. Before this, under EP, a route whose global expert ID was ≥ the local count was dropped. Treat EP receipts on these two expert paths from before `b473bbad` as suspect for routing.[^b47-ep]
+  - **sqrtsoftplus router fallback (#234, Python only).** An expert count that the HIP `topk_softplus_sqrt` kernel's switch does not cover now runs a torch fallback instead of raising.[^b47-sq]
+- **Opt-in**
+  - **`int8_fp16_block` KV (#238).** The QSA layers read it through QSA `auto`, which dequantizes int8 → half and runs `fdot2`, **not** `sdot4`. Only the RDNA_ATTN kernels in `int8_fp16_kv_cache.cu` use `sdot4` (for QK). The `flashnext-tp4-w8a8-rust` recipe (#239) passes `--kv-cache-dtype int8_fp16_block`. Details are on [kv-int8.md](../attention/kv-int8.md).[^b47-kv][^b47-recipe]
+  - **W8A8 prefill.** Asymmetric per-token activations are now the default *inside* the opt-in W8A8 dense / HC paths (`VLLM_RDNA_W8A8_ASYM=1`, #237). #236 adds a HIP int8 → fp16 dequant for `VLLM_RDNA_DENSE_INT8_ONLY=1`, and inside that mode it is the default (`…_DEQUANT_HIP=1`). See [w8a8.md](../quant/w8a8.md).[^b47-w8]
+  - **`VLLM_RDNA2_ROUTER_GEMV` (#233, default off).** Runs fp32 router logits for M ≤ 8 through `gemv_f32acc_rdna2`. See [skinny-gemm.md](../gemm-moe/skinny-gemm.md).[^b47-sk]
+- **Unchanged.** `moe_q_gemm_rdna2.cu` has no commits in this window. Its fp32 group scale (`f6ef3eee`, below) is still default-on, and there is still no ROCm 7.14 VGPR count for it.[^b47-tip]
 
 ## Update at dest `rdna_extras` @ `53f15741` (checked 2026-11-27)
 
@@ -488,3 +510,10 @@ FA prefill leftover still first (`__launch_bounds__(*, 1)`). ticket-26 EXL3 `-cb
 [^t53-qsa-sort]: `warp_bitonic_merge32` and the canonical-order sort @ `53f15741`: https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/qsa_rdna2.cu#L702-L711 ; https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/qsa_rdna2.cu#L734-L812
 [^t53-qsa-grid]: `grid_y = 1` under `canonical_order`, `kColumnBlock = 256`, `block_topk <= 512` check @ `53f15741`: https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/qsa_rdna2.cu#L922-L941
 [^t53-qsa-old]: LDS bitonic loop @ `71299d56`: https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/qsa_rdna2.cu#L725-L755
+[^b47-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`b473bbad`](https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d), "fix(rdna2): align MoE routes over the global expert count under EP (#232)", committed 2026-11-30 07:50 Europe/Paris; range [`53f15741...b473bbad`](https://github.com/opengfx1030/vllm-rdna/compare/53f157410b1ef2768ec59d74ac83a0ff4456b9cf...b473bbad84b8a6658a2884828ca1b1cb5738c00d) (29 commits: #231, #237, #238, #239, #240, #241, #242, #244, #245, #236, #234, #233, #232). Read 2026-11-30 ~10:00 Paris (`git fetch`). No compile on the box: VGPR/SGPR counts are quoted from the PR bodies, whose authors built with ROCm **7.14.0** (`/opt/rocm/core-7.14`, `llvm-readobj --notes`).
+[^b47-kv]: PR [#238](https://github.com/opengfx1030/vllm-rdna/pull/238); [csrc/rocm/int4_kv_layout_common.cuh](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int4_kv_layout_common.cuh), [csrc/rocm/int8_fp16_kv_cache.cu](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/int8_fp16_kv_cache.cu), QSA `IS_INT8` staging [qsa_rdna2.cu:1260-1305](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/qsa_rdna2.cu#L1260-L1305) @ `b473bbad`.
+[^b47-ep]: PR [#232](https://github.com/opengfx1030/vllm-rdna/pull/232) (squash `b473bbad`): `global_num_experts` passed to the align op in [rdna2_w4a16_moe.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/experts/rdna2_w4a16_moe.py) and [rdna2_mxfp4_moe.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/experts/rdna2_mxfp4_moe.py).
+[^b47-sq]: PR [#234](https://github.com/opengfx1030/vllm-rdna/pull/234) (squash `d088dc6e`): `_topk_softplus_sqrt_torch` in [fused_topk_bias_router.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/fused_topk_bias_router.py).
+[^b47-recipe]: [tools/rdna/recipes/flashnext-tp4-w8a8-rust.env](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/tools/rdna/recipes/flashnext-tp4-w8a8-rust.env) @ `b473bbad` (sources `flashnext-w8a8-mtp2.env`).
+[^b47-w8]: PRs [#237](https://github.com/opengfx1030/vllm-rdna/pull/237), [#236](https://github.com/opengfx1030/vllm-rdna/pull/236); [rdna_ops.py:28-46](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/rdna_ops.py#L28-L46), [rdna_dense_int8.py:84-90](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/rdna_dense_int8.py#L84-L90) @ `b473bbad`.
+[^b47-sk]: PR [#233](https://github.com/opengfx1030/vllm-rdna/pull/233); [gate_linear.py:546-556](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/gate_linear.py#L546-L556) @ `b473bbad`.
