@@ -1,7 +1,8 @@
 ---
 title: "rdna_hint_flex (HadamardINT2-FP16 v3.2) on gfx1030 — kernel contract"
-updated: 2026-11-16
+updated: 2026-12-02
 sources:
+  - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
   - https://github.com/opengfx1030/vllm-rdna/compare/8015ea485b7f6c0298d8f98ce6e824ce1c444c45...b74028935393d1e21f73f80f65f506c9ea4639af
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/csrc/rocm/rdna_hint_flex_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/csrc/rocm/torch_bindings.cpp
@@ -133,6 +134,17 @@ Dest moved `53f15741` → `b473bbad`.[^b47-tip]
 - **Gate unchanged.** The table only acts when the hint-flex dense prefill GEMM is selected (`RDNA_HINT_FLEX_PREFILL_GEMM`; the code default is still rocBLAS, see below).[^b47-env]
 - **`hi2` v4.0/v4.1 is a separate quant method** (`--quantization hi2`, read alias `rdna_hint_flex_v4`). Its kernels are in `hi2_rdna2.cu`, not in `rdna_hint_flex_rdna2.cu`: a 1D FWHT-128 activation transform, INT2/3/4 width buckets, and A8 `sdot4` / A16 `fdot2` MoE kernels. Occupancy is on [inkling2-mini-hip.md](../models/inkling2-mini-hip.md) (`b473bbad` update). `rdna_hint_flex_names.py` now calls `rdna_hint_flex` "the legacy v3.2 name".[^b47-names]
 
+## Dest @ `8b61c6ae`: `hi2` v4.1 clamped SwiGLU + generic `HI2MoEMethod` (#252, #253) (read 2026-12-02)
+
+Dest moved `1f74ef02` → `8b61c6ae`.[^8b6-hf-tip]
+- **v3.2 untouched.** `rdna_hint_flex_rdna2.cu`, `rdna_hint_flex_dense_gemm_rdna2.cu` and their Python methods are not in the diff.[^8b6-hf-tip]
+- **`hi2` (v4.x) changes.** Three things move in `hi2_rdna2.cu`:
+  - The SwiGLU transforms gain `act_mode` 1 (plain) and 2 (clamped `silu(min(g, cap)) · clamp(u, ±cap)`), alongside the Inkling softcap mode 0.
+  - A `uint4` `vec8` reduce is added. It is bit-identical to v4 and is picked automatically when aligned.
+  - A one-call fused A8 forward is added (`VLLM_HI2_FUSED_FORWARD`, default `"1"`).
+  - `HI2Config` now hands any `RoutedExperts` layer to the new generic `HI2MoEMethod` (Hy4-flash). Inkling-2 keeps its own expert path. Occupancy and numerics are on [inkling2-mini-hip.md](../models/inkling2-mini-hip.md) (`8b61c6ae` update); the Hy4-flash consumer is [hy4-flash-hip.md](../models/hy4-flash-hip.md).[^8b6-hf-gate]
+- **Not hint-flex.** The `kv_b_proj` exclusion in the same PR is in the dense INT8 shadow ([w8a8.md](w8a8.md)), not in this format.
+
 ## Take / Leave
 
 - **Take:** per-row mixed 2/4/8-bit codes with per-block (lo, step) bytes feed both packed DOTs: `fdot2` after an exact fp16 decode, or `sdot4` directly on spread codes with a `sumq` correction. This is a third pattern next to W4A16 (`fdot2`) and W4A8 (`sdot4`): [w4a16.md](w4a16.md), [w4a8.md](w4a8.md).[^worddot][^i8dot]
@@ -203,3 +215,5 @@ Dest moved `53f15741` → `b473bbad`.[^b47-tip]
 [^b47-pr231]: PR [#231](https://github.com/opengfx1030/vllm-rdna/pull/231) (merged `506b3469` 2026-11-28 23:29 Paris), ISA row `vllm::rdna_hint_flex::gemm::gemm_kernel<...>` (×6 designs), ROCm 7.14.0.
 [^b47-env]: `_prefill_gemm_from_env` (`RDNA_HINT_FLEX_PREFILL_GEMM`) @ `b473bbad`: [vllm/model_executor/layers/quantization/rdna_hint_flex.py:86-93](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex.py#L86-L93).
 [^b47-names]: `HI2_QUANT_METHOD`, `HI2_QUANT_METHOD_ALIASES` @ `b473bbad`: [rdna_hint_flex_names.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex_names.py); kernels [csrc/rocm/hi2_rdna2.cu](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu).
+[^8b6-hf-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (2026-12-02 13:57 Paris); range [`1f74ef02...8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/compare/1f74ef02f3b32ed4675ace360c4a53664e852646...8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (`git diff --stat`: no `rdna_hint_flex*` file).
+[^8b6-hf-gate]: [vllm/model_executor/layers/quantization/hi2.py:117-139](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2.py#L117-L139); [csrc/rocm/hi2_rdna2.cu:239-290](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L239-L290); PR [#252](https://github.com/opengfx1030/vllm-rdna/pull/252).

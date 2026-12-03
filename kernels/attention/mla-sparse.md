@@ -1,6 +1,7 @@
 ---
 title: "HIP sparse MLA — silicon / HIP contract"
 sources:
+  - https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/ea78104d5fc8cb5d8ee7a5d7e2d35d89ee90229a/csrc/rocm/sparse_mla_rdna2.cu
   - https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf
   - https://github.com/opengfx1030/vllm-rdna/commit/ea78104d5fc8cb5d8ee7a5d7e2d35d89ee90229a
@@ -11,6 +12,23 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/1dc3bac4cda3201a1b4fb345e044578e84a272cf/csrc/rocm/rdna/dsv4/sparse_mla_decode.cu
 ---
 # HIP sparse MLA — silicon / HIP contract
+
+## Update at dest `rdna_extras` @ `8b61c6ae` (checked 2026-12-02)
+
+DSv4 `rdna/dsv4/sparse_mla_decode.cu` is **unchanged** in `1f74ef02...8b61c6ae`. PR #253 adds a **second, separate** sparse MLA kernel for Hy4-flash.[^8b6-m-tip] Full occupancy table is on [hy4-flash-hip.md](../models/hy4-flash-hip.md).
+
+| Item | `sparse_mla_fp16_rdna2.cu` (Hy4-flash) |
+|---|---|
+| KV | Plain fp16/bf16 latent rows `[blocks, block_size, 576]` (512 NoPE + 64 RoPE). No FP8 / E8M0, unlike the DSv4 decode cache.[^8b6-m-host] |
+| Block / heads | `__launch_bounds__(32)`, 1 wave, **2 heads/CTA** (DSv4 decode: 4). Grid `(T, ceil(H/2), splits)`.[^8b6-m-k] |
+| LDS | Double-buffered `uint4 s_kv[2][72]` = 2,304 B.[^8b6-m-k] |
+| VGPR | 101–107 (PR #253, ROCm 7.14) → 112 → 9 waves/SIMD → 36 WG/WGP. The source comment's "56 VGPRs" is stale.[^8b6-m-pr] |
+| QK / PV | **Scalar fp32 FMA**, no `fdot2`, same as DSv4. 16 NoPE + 2 RoPE dims per lane in registers; `__shfl_xor` QK reduce; PV reuses the NoPE K values.[^8b6-m-k] |
+| Modes | Top-k index list with inline `block_table` lookup, or inline causal sliding window. Learnable sink folded into the online softmax.[^8b6-m-k] |
+| Split-KV | `num_actual_tokens ≤ 64`: chunk 128, ≤ 32 splits, persistent workspace; combine kernel 32 thr, 41 VGPR.[^8b6-m-host] |
+| Selection | Hy4 `RDNA2FlashSparseBackend` calls it directly; there is no env gate. The recipe also sets `VLLM_USE_RDNA2_MLA=1`, which still only gates the older `rocm_rdna2_mla_sparse.py` wrapper.[^8b6-m-sel] |
+
+The "later: stop promoting, `fdot2` the pairs" note below applies to the fp16 path of this kernel too. bf16 has no `fdot2.bf16` on gfx1030.
 
 ## Current state at dest `rdna_extras` @ `1dc3bac4` (checked 2026-10-11)
 
@@ -71,3 +89,8 @@ Unpack already lands in `half`; 14+2 dims/thread are even. Later upgrade: stop p
 [^mla-tip-sel]: `_attention_cls()` in `vllm/models/deepseek_v4/amd/model.py`, dest at 1dc3bac4. https://github.com/opengfx1030/vllm-rdna/blob/1dc3bac4cda3201a1b4fb345e044578e84a272cf/vllm/models/deepseek_v4/amd/model.py#L226-L239
 [^mla-tip-env]: `is_available()` in `vllm/v1/attention/ops/rocm_rdna2_mla_sparse.py`, dest at 1dc3bac4. https://github.com/opengfx1030/vllm-rdna/blob/1dc3bac4cda3201a1b4fb345e044578e84a272cf/vllm/v1/attention/ops/rocm_rdna2_mla_sparse.py#L42-L46
 [^c-9adea888]: opengfx1030/vllm-rdna commit `9adea88807ed5610c83713a0c1a6ad8275bfc236` (2026-10-09), "perf(rdna): split-KV sparse_mla_decode_rdna2 + branch-free fp8 decode"; ancestor of 1dc3bac4. https://github.com/opengfx1030/vllm-rdna/commit/9adea88807ed5610c83713a0c1a6ad8275bfc236
+[^8b6-m-tip]: Range [`1f74ef02...8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/compare/1f74ef02f3b32ed4675ace360c4a53664e852646...8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (`git diff --stat`: `rdna/dsv4/sparse_mla_decode.cu` not listed); head [`8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (2026-12-02 13:57 Paris).
+[^8b6-m-k]: [csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu:44-51](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L44-L51), kernel [L72-L316](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L72-L316).
+[^8b6-m-host]: Host checks, split rule, workspace [sparse_mla_fp16_rdna2.cu:392-471](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L392-L471).
+[^8b6-m-pr]: PR [#253](https://github.com/opengfx1030/vllm-rdna/pull/253) kernel table (author, ROCm 7.14); comment [sparse_mla_fp16_rdna2.cu:49](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/rdna/hy4/sparse_mla_fp16_rdna2.cu#L49).
+[^8b6-m-sel]: [vllm/models/hy_v4_flash/amd/mla_backend.py:106-135](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/models/hy_v4_flash/amd/mla_backend.py#L106-L135); [vllm/v1/attention/ops/rocm_rdna2_mla_sparse.py:44](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/v1/attention/ops/rocm_rdna2_mla_sparse.py#L44).

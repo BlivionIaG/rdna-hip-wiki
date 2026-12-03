@@ -1,7 +1,9 @@
 ---
 title: "Inkling-2-Mini HIP kernels on gfx1030 — tip `00f106c5`"
-updated: 2026-11-26
+updated: 2026-12-02
 sources:
+  - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
+  - https://github.com/opengfx1030/vllm-rdna/pull/252
   - https://github.com/opengfx1030/vllm-rdna/commit/00f106c5b035bd6d562267bfee9e4ac020b7055d
   - https://github.com/opengfx1030/vllm-rdna/compare/1e1cac5340a9c9af8c9df3db331978548d709b42...00f106c5b035bd6d562267bfee9e4ac020b7055d
   - https://github.com/opengfx1030/vllm-rdna/blob/00f106c5b035bd6d562267bfee9e4ac020b7055d/csrc/rocm/inkling2_attn_rdna2.cu
@@ -378,6 +380,45 @@ Dest moved `53f15741` → `b473bbad`.[^b47-tip] PR #240 adds `csrc/rocm/hi2_rdna
 - **Stale header comment (hazard).** The file header still describes `hi2_moe_prefill_rdna2` as BM 32, BN 64, BK 32, 128 threads, a 12 KiB XOR-swizzled LDS, "VGPR ≤ 70" and "10 w/simd". The shipped `moe_prefill_v9_kernel` uses `kPrefillNT = 64`, BN 256 and KC 64, and the PR counts it at 224 VGPR / 10,368 B. Trust the constants and the PR, not the header.[^b47-hdr][^b47-k]
 - **Builtins.** A8 uses `__builtin_amdgcn_sdot4` (`sdot4_acc`). A16 uses `__builtin_amdgcn_fdot2` on decoded half2 (`decode_i3_pair`, LUT pairs). Neither has `sdot8` or WMMA.[^b47-fwht][^b47-k]
 
+## Update @ `8b61c6ae`: HI2 clamped SwiGLU, `vec8` reduce, fused A8 forward, 1,024-expert CTA list (#252, 2026-12-02)
+
+Dest moved `1f74ef02` → `8b61c6ae` (#252 `0b3cc2e3`, #253).[^8b6-tip] `1f74ef02` itself had no HIP change vs `ce6a7fd3` (#248, #249 and #251 are Python / recipe only). `hi2_rdna2.cu` stays on the per-file `-O3` list.[^8b6-cmake] VGPR figures below are the PR #252 author's `llvm-readobj --notes` counts (ROCm 7.14, `7.14.60850`). Waves/SIMD and WG/WGP are arithmetic per [vgpr-occupancy.md](../../silicon/occupancy/vgpr-occupancy.md).[^8b6-pr252]
+
+**Clamped SwiGLU (`act_mode`).** `moe_swiglu_transform_v4_kernel` (A16) and `moe_swiglu_transform_i8_kernel` (A8) are now templated `<kActMode>`:[^8b6-swiglu]
+- `0` is the Inkling softcap `tanh(g/cap)·cap · σ(g) · tanh(u/cap)·cap`, unchanged.
+- `1` is plain `g · σ(g) · u`.
+- `2` is **clamped**: `g_c = min(g, cap)`, `σ(g_c)` via `__expf`, `u_c = clamp(u, −cap, cap)`, out `g_c · σ(g_c) · u_c`, rounded to fp16. This matches the Python reference `clamped_swiglu` (`silu(clamp(g, max)) · clamp(u, ±)`). The gate is clamped from above only.[^8b6-ref]
+- `HI2MoEMethod` chooses `2` when the layer's `swiglu_limit > 0` (Hy4-flash: 10.0) and `1` otherwise. It never picks `0`. Inkling-2 still launches `<0>`.[^8b6-mode]
+
+| Kernel | Block | LDS | VGPR (PR) → aligned → waves/SIMD | WG/WGP |
+|---|---|---|---|---|
+| `moe_swiglu_transform_i8_kernel<0 / 1 / 2>` | 256 (8 waves) | `s_am[8]` 32 B | 91 / 71 / 75 → 96 / 80 / 80 → 10 / 12 / 12 | 5 / 6 / 6 (VGPR) |
+| `moe_swiglu_transform_v4_kernel<0 / 1 / 2>` | 64 (2) | 0 | 40 / 36 / 42 → 48 → 16 | 32 (slots) |
+| `moe_reduce_v4_vec8_kernel` (new) | 32 (1) | 0 | 16 → 16 → 16 | 64 (slots) |
+| `moe_reduce_v4_kernel` (fallback) | 32 (1) | 0 | 10 → 16 → 16 | 64 |
+| `moe_prefill_cta_kernel<0>` | 256 (8), single WG | **5,152 → 20,512 B** | 24 → 32 → 16 | metadata, 1 WG |
+
+**`vec8` reduce, default on where it applies.**
+- `launch_reduce_v4` takes the `uint4` (8 × fp16 per lane) kernel whenever `H % 8 == 0` and `rows` / `out` are 16-B aligned; otherwise it falls back to the v4 kernel.
+- Each output still sums `top_k` rows in the same sequential fp32 order, so results are bit-identical to v4, which matches the PR's 27/27 greedy hashes on `inkling2-hi2-tp1`.
+- Grid `(ceil(H/8/32), T)`: at T = 1 that is only `H/256` single-wave CTAs. The reduce is launch-bound, not occupancy-bound.[^8b6-vec8]
+
+**Fused A8 forward.**
+- `hi2_moe_forward_a8_rdna2` is one host op that chains the existing kernels: `moe_transform_i8` → w13 grouped A8 `sdot4` GEMM → fused SwiGLU (mode 0/1/2) + FWHT-128 + per-token int8 → w2 A8 `sdot4` GEMM → `vec8` reduce. No new GEMM kernel is added.
+- `HI2MoEMethod` uses it when `VLLM_HI2_FUSED_FORWARD` ≠ `"0"`. That is a raw `os.environ` read, default **`"1"`**, so it is on by default inside the opt-in method.[^8b6-fused][^8b6-envfused]
+
+**Expert-count bound (`moe_prefill_bm_rdna2.cu`).**
+- `kCtaMaxExperts` is **1,024** on the gfx1030 device pass and stays `kMetaThreads` (256) elsewhere. The five `s_*` arrays grow to match, and `TORCH_CHECK` accepts `num_experts ≤ 1,024`.
+- The kernel's loops were already strided over `kMetaThreads`. The `t == 0` prefix is serial over E, and the partial-block rank is O(E²) / 256 per thread: 4,096 compares each at E = 1,024. That is metadata-sized but no longer trivial.
+- The PR overview says "512-expert … bound"; the code bound is 1,024 (Hy4-flash has 512 experts).
+- *Historical @ [`1f74ef02`](https://github.com/opengfx1030/vllm-rdna/blob/1f74ef02f3b32ed4675ace360c4a53664e852646/csrc/rocm/moe_prefill_bm_rdna2.cu): `num_experts ≤ 256`, LDS 5,152 B (PR figure).*[^8b6-cta]
+
+**Gates and envs.**
+- `HI2Config.get_quant_method` now returns `HI2MoEMethod` for any `RoutedExperts` layer under `--quantization hi2`. Inkling-2 does not use `RoutedExperts`, and the PR reports identical launch plans for `inkling2-hi2-tp1`.[^8b6-gate][^8b6-pr252]
+- Activation mode is read in this order: `VLLM_HI2_ACT`, then `VLLM_INKLING2_HI2_ACT`, then `VLLM_RDNA2_HI2_ACT_MODE`, else `a8`.
+- Prefill threshold: `VLLM_HI2_PREFILL_MIN_TOKENS`, then `VLLM_INKLING2_HI2_PREFILL_MIN_TOKENS`, else 16. All are raw `os.environ` reads.[^8b6-mode]
+- **Receipt note.** PR #252's body says "zero per-step decode/prefill host synchronizations". Its own receipt table lists "31 lines to review (29 in the per-step path)". Read those before calling the fused path sync-free.[^8b6-pr252]
+
 ## Env defaults that gate HIP kernels
 
 | Variable | Default | Selects | Read |
@@ -579,3 +620,14 @@ Dest moved `53f15741` → `b473bbad`.[^b47-tip] PR #240 adds `csrc/rocm/hi2_rdna
 [^b47-i8pack]: `pack_codebooks_i8`, `repack_kfirst_i8_blane` (`kcodes_i8`) @ `b473bbad`: [vllm/models/inkling2_loop/amd/hi2.py:547-560](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/models/inkling2_loop/amd/hi2.py#L547-L560), [L630-L720](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/models/inkling2_loop/amd/hi2.py#L630-L720).
 [^b47-k]: Constants (`kDecodeThreads 64`, `kPrefillNT 64`, `kPrefillA8NT 128`, `kXformI8Threads 256`, `kReduceThreads 32`, BM/BN/KC) @ `b473bbad`: [csrc/rocm/hi2_rdna2.cu:47-65](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L47-L65); A16 v6 [L437-L447](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L437-L447), A16 split-K [L621-L634](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L621-L634), A16 prefill v9 [L1046-L1061](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L1046-L1061), A8 v6 [L1612-L1613](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L1612-L1613), A8 split-K [L1782-L1796](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L1782-L1796), A8 prefill [L2067-L2084](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L2067-L2084).
 [^b47-host]: Host `block_size_m` → `<1,8>`/`<2,4>`/`<4,2>`/`v6<8>` @ `b473bbad`: A16 [csrc/rocm/hi2_rdna2.cu:2606-2630](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L2606-L2630), A8 [L2978-L3004](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L2978-L3004); prefill launches [L2713](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L2713), [L3087](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu#L3087).
+[^8b6-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (2026-12-02 13:57 Paris, #253); [`0b3cc2e3`](https://github.com/opengfx1030/vllm-rdna/commit/0b3cc2e3a501957294b99c2b5697ff8dd3d7c44f) (#252, 13:56); range [`1f74ef02...8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/compare/1f74ef02f3b32ed4675ace360c4a53664e852646...8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a).
+[^8b6-cmake]: Per-file `-O3` list @ `8b61c6ae`: [CMakeLists.txt:1892-1908](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/CMakeLists.txt#L1892-L1908).
+[^8b6-pr252]: PR [#252](https://github.com/opengfx1030/vllm-rdna/pull/252) body (read 2026-12-02 via `gh`): "Kernel-by-Kernel" ISA table, `torch 2.12.0+rocm7.14.0` / HIP `7.14.60850`, receipt `89fba13abd against 1f74ef02f3` ("added syncs and launches: 31 lines to review (29 in the per-step path)"; "Launch plans of the two trees: identical"). Author-reported.
+[^8b6-swiglu]: `swiglu_elem` mode switch @ `8b61c6ae`: A16 [hi2_rdna2.cu:239-290](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L239-L290), A8 [L1521-L1570](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L1521-L1570); thread constants [L52-L56](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L52-L56).
+[^8b6-ref]: `clamped_swiglu` @ `8b61c6ae`: [vllm/model_executor/layers/quantization/utils/hi2_v4_utils.py:909-919](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/utils/hi2_v4_utils.py#L909-L919).
+[^8b6-mode]: Env reads and mode choice @ `8b61c6ae`: [vllm/model_executor/layers/quantization/hi2_moe.py:128-147](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2_moe.py#L128-L147), [L754-L762](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2_moe.py#L754-L762).
+[^8b6-vec8]: `moe_reduce_v4_vec8_kernel` [hi2_rdna2.cu:1290-1332](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L1290-L1332); `launch_reduce_v4` [L2810-L2836](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L2810-L2836).
+[^8b6-fused]: `hi2_moe_forward_a8_rdna2` [hi2_rdna2.cu:3370-3559](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L3370-L3559).
+[^8b6-envfused]: [vllm/model_executor/layers/quantization/hi2_moe.py:509-513](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2_moe.py#L509-L513).
+[^8b6-cta]: `kCtaMaxExperts` [moe_prefill_bm_rdna2.cu:58-62](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L58-L62), kernel [L784-L860](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L784-L860), check [L880-L882](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L880-L882).
+[^8b6-gate]: [vllm/model_executor/layers/quantization/hi2.py:117-139](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2.py#L117-L139).
