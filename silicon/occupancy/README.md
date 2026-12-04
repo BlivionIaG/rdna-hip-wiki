@@ -37,6 +37,7 @@ Up: [silicon/](../README.md)
 | [constant-bus-occupancy.md](constant-bus-occupancy.md) | VALU constant bus: gfx1030 reads **2** scalar values per VALU op (SGPR/VCC/EXEC/literal; 1 for 64-bit shifts; implicit VCC counts), **1** literal max, VOP3 literal legal on GFX10 (96-bit); over-limit operands become VGPR copies; inline constants free; not a PIX MaxWaves row |
 | [vmem-addressing-occupancy.md](vmem-addressing-occupancy.md) | VMEM addressing: global SADDR (uniform SGPR base + 32-bit VGPR offset, 1 VGPR per pointer vs 2) needs zext/non-negative i32 index on gfx1030; offsets global/scratch 12-bit signed, flat non-negative, MUBUF 12-bit unsigned; gfx101x flat-offset bugs absent on gfx1030; not a PIX MaxWaves row |
 | [lds-dma-occupancy.md](lds-dma-occupancy.md) | VMEM-to-LDS direct loads: gfx1030 **has** MUBUF/GLOBAL `lds`-bit loads (dword and narrower; LLVM `vmem-to-lds-load-insts` in GFX10, not GFX11/12); drops prefetch destination VGPRs (probe 36→27) at one `M0` write per load; no `dwordx4`; LDS bytes unchanged; ROCm 7.14.0 clang accepts size 4 on gfx1030 (re-probe 2026-11-09); not a PIX MaxWaves row |
+| [blas-order-replay-occupancy.md](blas-order-replay-occupancy.md) | In-thread replay of a library reduction order (rocBLAS `gemvt_warp_reduce`, furnace `0d502dbf`): ≤8-lane down tree = xor butterfly at lane 0, the leaf (`fma(a,x,+0)`/lane) decides bits; replay 0 VGPR/0 `ds_*` (22–24 VGPR, Occ 16, hipcc 5.7.1); replaced launch is 256-thr blocks with S of 256 lanes live; not a PIX MaxWaves row |
 
 ## Sources
 

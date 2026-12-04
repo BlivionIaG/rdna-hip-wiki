@@ -1,0 +1,7 @@
+S=2 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:46486
+S=3 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:63396
+S=4 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:73243
+S=5 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:81366
+S=6 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:87427
+S=7 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:91980
+S=8 trials=200000  replay!=rocblas:0  xor-butterfly!=rocblas:0  sequential-fma!=rocblas:95747

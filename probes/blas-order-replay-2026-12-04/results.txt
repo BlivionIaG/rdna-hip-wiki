@@ -1,0 +1,12 @@
+void mix_attn_f32<256, 3, 1, 0>(ggml_cuda_mix_attn_args)     VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=533 ds=62 bperm/swz=40 v_add_f32=37 fma/mac=26
+void mix_attn_f32<256, 3, 1, 1>(ggml_cuda_mix_attn_args)     VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=539 ds=64 bperm/swz=40 v_add_f32=37 fma/mac=27
+void mix_attn_f32<256, 3, 1, 2>(ggml_cuda_mix_attn_args)     VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=547 ds=64 bperm/swz=40 v_add_f32=42 fma/mac=27
+void mix_attn_f32<256, 3, 1, -1>(ggml_cuda_mix_attn_args)    VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=574 ds=64 bperm/swz=40 v_add_f32=42 fma/mac=32
+void mix_attn_f32<256, 5, 1, 0>(ggml_cuda_mix_attn_args)     VGPR=23 SGPR=20 LDS=8480 scratch=0 Occ=16 insts=714 ds=89 bperm/swz=55 v_add_f32=53 fma/mac=36
+void mix_attn_f32<256, 5, 1, 1>(ggml_cuda_mix_attn_args)     VGPR=23 SGPR=20 LDS=8480 scratch=0 Occ=16 insts=717 ds=91 bperm/swz=55 v_add_f32=52 fma/mac=37
+void mix_attn_f32<256, 5, 1, 2>(ggml_cuda_mix_attn_args)     VGPR=23 SGPR=20 LDS=8480 scratch=0 Occ=16 insts=728 ds=91 bperm/swz=55 v_add_f32=61 fma/mac=37
+void mix_attn_f32<256, 5, 1, -1>(ggml_cuda_mix_attn_args)    VGPR=24 SGPR=20 LDS=8480 scratch=0 Occ=16 insts=759 ds=91 bperm/swz=55 v_add_f32=62 fma/mac=46
+void mix_attn_f32<256, 0, 0, -1>(ggml_cuda_mix_attn_args)    VGPR=53 SGPR=34 LDS=8480 scratch=0 Occ=16 insts=2419 ds=221 bperm/swz=140 v_add_f32=155 fma/mac=93
+void mix_attn_f32<256, 4, 1, 0>(ggml_cuda_mix_attn_args)     VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=586 ds=73 bperm/swz=45 v_add_f32=43 fma/mac=31
+void mix_attn_f32<256, 4, 1, -1>(ggml_cuda_mix_attn_args)    VGPR=22 SGPR=18 LDS=8480 scratch=0 Occ=16 insts=623 ds=73 bperm/swz=45 v_add_f32=50 fma/mac=39
+gemvt_wr_replica                                             VGPR=11 SGPR=18 LDS=128 scratch=0 Occ=16 insts=195 ds=11 bperm/swz=8 v_add_f32=8 fma/mac=2
