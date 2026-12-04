@@ -85,7 +85,7 @@ INT8 QK via `sdot4` (pack 4×i8, `D%4==0`, i32 through K, scale in epilogue). PV
 
 Added in the 2026-10-11 sourcing pass:
 
-- dest `csrc/rocm/fa_rdna2.cu` — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/fa_rdna2.cu>
+- dest `csrc/rocm/fa_rdna2_*.cu` (`fa_rdna2.cu` was split at `315fcb70`; the old branch link no longer resolves) — <https://github.com/opengfx1030/vllm-rdna/tree/315fcb7045283f8be0ee1697e64d4ca18f971042/csrc/rocm>
 - vLLM `rocm_attn.py` (ROCM_ATTN backend) — <https://github.com/vllm-project/vllm/blob/main/vllm/v1/attention/backends/rocm_attn.py>
 
 [^dest-rdna-attn]: dest `vllm/v1/attention/backends/rdna_attn.py` (RDNA_ATTN: head 128/256, fp16, split-decode, prefill heuristics) — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/vllm/v1/attention/backends/rdna_attn.py>
