@@ -852,3 +852,14 @@ Compared with the domain pass of 2026-12-02 ~10:40. **No dest bump** (live **7.1
 | [isa_spec_manager#12](https://github.com/GPUOpen-Tools/isa_spec_manager/issues/12) | Watch (GFX900_manager) | Request for machine-readable gfx900/gfx906 ISA XML; AMD reply 2026-12-03 08:39 Europe/Paris: "let me see what we can do". Nothing shipped. |
 | [pytorch#207555](https://github.com/pytorch/pytorch/issues/207555) | Leave | `torch._int_mm` rejects m≤16 on ROCm (gfx1151); on gfx1030 `_int_mm` already fails earlier (see libraries/, ComfyUI#17659). |
 
+
+## 2026-12-04 ~10:40 — domain pass (gfx1030 deferred-loading queue strand with GFXOFF off; two-GPU allreduce cross-device event hang; Loom gfx900; not a dest bump)
+
+Releases unchanged (therock-10.2, rocm-7.14.0, rocm-7.2.4). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [TheRock#10467](https://github.com/ROCm/TheRock/issues/10467) | **Take (runtime)** | RX 6900 XT gfx1030, ROCm 7.2.4, MEC 0x86, GFXOFF off: long model load freezes 8/8 with default deferred loading, 5/5 clean with `HIP_ENABLE_DEFERRED_LOADING=0`. KFD dumps show one unmapped queue with `DOORBELL_HIT=1` and a pending dispatch that is never remapped. So GFXOFF is not the only trigger for the class-1 strand. Added to [runtime/](../runtime/README.md). |
+| [llama.cpp#33637](https://github.com/ggml-org/llama.cpp/issues/33637) | Take (runtime) | 2× RX 6900 XT, no P2P: tensor-split allreduce copy path (SDMA + cross-device `hipStreamWaitEvent`) deadlocks in long prefill; kernel/host-flag path (`GGML_CUDA_AR_COPY_THRESHOLD=0`) clean 3/3. Added to runtime/. |
+| [hrx-system#3610](https://github.com/ROCm/hrx-system/issues/3610) | Leave (GFX900_manager FYI) | Loom v0.3.0: gfx900 has no queues in libamdf and `loom-compile` rejects gfx900/gfx9-generic. Added to [tools/](../tools/README.md). |
+| [sglang#48968](https://github.com/sgl-project/sglang/issues/48968) | Leave | `--enable-deterministic-inference` Triton persistent matmul needs 99 KB LDS; RDNA has 64 KB. CUDA-only fixes. Not our engine path. |
