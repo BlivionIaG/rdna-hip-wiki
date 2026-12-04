@@ -19,8 +19,26 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/v1/attention/ops/int4_fp16_kv_layout.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt
   - https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh
+  - https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123
+  - https://github.com/opengfx1030/vllm-rdna/pull/256
+  - https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu
 ---
 # INT4 KV cache with FP16 block scales on gfx1030: read-path silicon notes
+
+## Update at dest `rdna_extras` @ `32d4cd85`: INT4 prefill on the #256 GQA kernel (checked 2026-12-04)
+
+Dest moved `f860168a` → `32d4cd85`.[^t32-tip] The INT4-KV prefill still runs `fa_prefill_paged_varlen_gqa_kernel<…, uint8_t, …, IS_INT4 = true>`, which #256 rewrote. `TILE_N` 16 → 32, host picks `<128, 4/2/1, 16/32/64>` / `<256, 4/2/1, 8/16/32>` (a group-of-four branch is new), and the launcher now sets `hipFuncAttributeMaxDynamicSharedMemorySize`. Dynamic LDS is **51,200 B** (D = 128) or **33,792 B** (D = 256).[^t32-fa-int4]
+
+| Instantiation | `__launch_bounds__` | LDS per WG | VGPR: PR (ROCm 7.14) · box (clang 17) | WG/WGP (arithmetic) |
+|---|---|---|---|---|
+| `<128, …, int4>` | `(256, 1)` | 51,200 B | 209–210 · 249–250, 0 spills | **2** (VGPR 2, LDS 2) |
+| `<256, …, int4>` | `(256, 1)` | 33,792 B | 127 · 217, 0 spills | **3** (LDS) at 127 VGPR; 2 (VGPR) at the box count |
+
+Sources: PR body[^t32-pr] and the box compile.[^t32-box] QK and PV are both `fdot2`; PV is now fdot2 on FP16-rounded P with pair-interleaved V instead of fp32 FMA, and there is still no `sdot4` on the INT4 path. RHT on Q is unchanged. Tile, buffering, bank and swizzle notes: [fa-gqa.md](../../silicon/attention/fa-gqa.md).[^t32-fa-pv][^t32-fa-k]
+
+INT4 split-K decode now scores in base 2 (`exp2f`) and multiplies its stored `M_partial` by ln 2 before writing, so the shared natural-log combine kernel sees the same units as before.[^t32-fa-int4]
+
+*Historical at `f860168a`:* the two `fa_prefill_paged_varlen_gqa_kernel<…, int4>` rows in the `b473bbad` table below (13,824 / 26,112 B dynamic + 640 B static, 6 / 4 WG/WGP) and "PV is fp32 FMA".
 
 ## Update at dest `rdna_extras` @ `b473bbad`: `int4_fp16_block` v2 (RHT + half2), #238 (checked 2026-11-30)
 
@@ -46,7 +64,7 @@ Dest moved `53f15741` → `b473bbad`.[^b47-tip] PR #238 rewrites the existing fo
 Dynamic LDS is the host formula: decode `d·2 + bc·(d+8)·2·2 + bc·4 + (d/32+1)·4` with BC = 64 / BC_256 = 32; GQA prefill `16·D·2 + 16·(D+8)·2·2 + 16·16·4`.[^b47-fa-disp][^b47-fa-gqa]
 
 - **What moved.** The `vector8` decode used to run the LDS-staged split-K kernel, which is LDS-bound at 3 WG/WGP. It now runs the register-streaming kernel: 4 waves, 4-token batches straight from global memory, and an `sReduce` epilogue. That makes it VGPR-bound at 10 (D = 128) or 9 (D = 256) WG/WGP (arithmetic). The non-`vector8` fallback keeps the old kernel (+5 VGPR, same rung).[^b47-fa-reg][^b47-fa-disp][^b47-pr238]
-- **Builtins.** QK is `__builtin_amdgcn_fdot2` on dequantized half2; PV is fp32 FMA. There is no `sdot4` on the int4 path.[^b47-fa-reg]
+- **Builtins.** QK is `__builtin_amdgcn_fdot2` on dequantized half2; PV is fp32 FMA *(historical at `f860168a` for prefill: fdot2 PV from `32d4cd85`)*. There is no `sdot4` on the int4 path.[^b47-fa-reg]
 - **QSA.** PR #238 lists `qsa_sparse_paged_gqa_splitk_kernel<16, {136,264}>` INT4 at 62–78 VGPR with **44–50 SGPR spills** (0 VGPR spills, 0 B scratch). Its "before" column already had 0..48.[^b47-pr238]
 - **Build.** `int4_fp16_kv_cache.cu` (the writers) joins the per-file `-O3` list. The readers `fa_rdna2.cu` and `qsa_rdna2.cu` are not on it.[^b47-cmake]
 
@@ -120,3 +138,9 @@ Not on the board. VLLM_FORK_Manager will add it only if a V620 measurement shows
 [^b47-fa-gqa]: INT4 GQA prefill launch (`smem` formula, 256 threads) @ `b473bbad`: [fa_rdna2.cu:5420-5436](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L5420-L5436); kernel `__launch_bounds__(256, 1)` and static arrays [L3995-L4135](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/fa_rdna2.cu#L3995-L4135).
 [^b47-cmake]: gfx1030 source list and per-file `-O3` list @ `b473bbad`: [CMakeLists.txt:1790-1800](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1790-L1800), [L1886-L1899](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1886-L1899).
 [^b47-old]: v1 layout @ `53f15741`: [int4_kv_layout_common.cuh:6-13](https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh#L6-L13), `clean_scale = word & 0xfff0`, `zp = word & 15` [L85-L95](https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/int4_kv_layout_common.cuh#L85-L95).
+[^t32-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`32d4cd8589dc655794d33ea8959e54f16069f123`](https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123), "[ROCm][RDNA2] Upgrade fa_rdna2 prefill: 2D register tiling, double buffering, Wave32 ping-pong, sdot4 PV, L3 swizzle (#256)", committed 2026-12-04 07:21 Europe/Paris; range [`f860168a...32d4cd85`](https://github.com/opengfx1030/vllm-rdna/compare/f860168a8418fb6054deb66e6e1b35cc99597005...32d4cd8589dc655794d33ea8959e54f16069f123) (1 commit: `csrc/rocm/fa_rdna2.cu` +996/−302, `csrc/rocm/int8_fp16_kv_cache.cu` +443/−189, `csrc/rocm/int8_kv_layout_common.cuh` +33, `tests/kernels/attention/test_fa_rdna2_writer_layout.py`; nothing under `vllm/`). Read 2026-12-04 ~09:50 Paris (`git fetch`, `git show` / `git diff` only).
+[^t32-pr]: PR [#256](https://github.com/opengfx1030/vllm-rdna/pull/256) body (head `7e2c981993` vs base `1f74ef02f3`; `csrc/rocm/fa_rdna2.cu`, `int8_fp16_kv_cache.cu` and `int8_kv_layout_common.cuh` are identical at `1f74ef02` and `f860168a8418fb6054deb66e6e1b35cc99597005`), "Kernel-by-Kernel Before vs After" table (ROCm 7.14.0 `clang++ -Rpass-analysis=kernel-resource-usage`) and "Claims" 1–5; squash-merged as `32d4cd8589dc655794d33ea8959e54f16069f123`.
+[^t32-box]: Box device-only compile, 2026-12-04 Paris: Debian `hipcc` 5.7.1 / clang 17.0.6, `hipcc --offload-arch=gfx1030 -O3 --cuda-device-only -std=c++20 -save-temps -Rpass-analysis=kernel-resource-usage`. The harness is the device part of `csrc/rocm/fa_rdna2.cu` / `csrc/rocm/int8_fp16_kv_cache.cu` at `32d4cd8589dc655794d33ea8959e54f16069f123` (and at `f860168a8418fb6054deb66e6e1b35cc99597005` for the before column) with the torch includes stubbed and explicit instantiations of every host-dispatched template; the only source edit is moving `alignas(16)` before `__shared__`, which clang 17 rejects in the original order. Not the dest compiler (ROCm 7.14.0, see toolchain/pin/README.md), so VGPR counts differ from the PR's; ISA counts are static instruction counts in the `.s`, not executed counts. Output kept on the box under `/home/box/wikiclones/work-32d4cd85/harness/`.
+[^t32-fa-int4]: INT4 prefill launcher and dispatch @ `32d4cd8589dc655794d33ea8959e54f16069f123`: [csrc/rocm/fa_rdna2.cu:6090-6125](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L6090-L6125) and [6264-6296](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L6264-L6296); INT4 split-K decode `exp2f` and `M_partial` conversion [5889](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L5889), [5998-6018](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L5998-L6018), [6083-6086](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L6083-L6086)
+[^t32-fa-pv]: `run_pv` (pair-interleaved V, `fa_row_share<m>`, `sched_barrier`) @ `32d4cd8589dc655794d33ea8959e54f16069f123`: [csrc/rocm/fa_rdna2.cu:4510-4577](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L4510-L4577); `pack_v_pair` [4392-4405](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L4392-L4405)
+[^t32-fa-k]: `fa_prefill_paged_varlen_gqa_kernel` signature, constants, static asserts, swizzle and reverse-causal order @ `32d4cd8589dc655794d33ea8959e54f16069f123`: [csrc/rocm/fa_rdna2.cu:4037-4114](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L4037-L4114)

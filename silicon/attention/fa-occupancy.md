@@ -26,9 +26,14 @@ sources:
   - https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture
   - https://github.com/opengfx1030/vllm-rdna/commit/e054854f239b139b8bec5991345056b49315735d
   - https://github.com/ROCm/hip/issues/2521
+  - https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123
 ---
 
 # gfx1030 FA occupancy report
+
+## Update at dest `rdna_extras` @ `32d4cd85` (#256, checked 2026-12-04)
+
+GQA prefill (`fa_prefill_paged_varlen_gqa_kernel`) is still `__launch_bounds__(256, 1)`, but its LDS grows to 51,200 B (D = 128) / 33,792 B (D = 256) and its VGPR count reaches the 256 cap on FP16/BF16, so it binds at **2 WG/WGP** (arithmetic). The INT8-KV prefill moved to `__launch_bounds__(256)` + `amdgpu_waves_per_eu(1, 6)`. Full table, compiler caveats and the ISA delta: [fa-gqa.md](fa-gqa.md) and [kv-int8.md](../../kernels/attention/kv-int8.md).[^t32-tip][^t32-fa-host][^t32-pr] The `1dc3bac4` row "the GQA prefill is `(256, 1)`" still holds; its ~14 KiB LDS figure is historical at `f860168a`.
 
 ## Current state at dest tip `1dc3bac4` (v0.31.0 port, checked 2026-10-11)
 
@@ -531,3 +536,6 @@ Extracted from the built `_rocm_C.abi3.so` (`.hip_fatbin` section, gfx1030 code 
 [^fa-tip-recipes]: `ATTN=` lines in `tools/rdna/recipes/*.env` (flashnext.env L27, flashnext-mtp0.env L18, flashnext-mtp2.env L18, 27b-awq.env L26, 27b-exl3.env L18, full.env L19 and L35, dsv4-flash.env L30), dest at 1dc3bac4. https://github.com/opengfx1030/vllm-rdna/tree/1dc3bac4cda3201a1b4fb345e044578e84a272cf/tools/rdna/recipes
 [^gdn-tip-wpe]: `__launch_bounds__(…) __attribute__((amdgpu_waves_per_eu(2, 4)))` on `gdn_decode_rdna2.cu` L53-L54, `gdn_prefill_delta_h_rdna2.cu` L67-L68 (`GDN_THREADS = 256` at L47), `gdn_prefill_kkt_rdna2.cu` L41-L42, `gdn_prefill_o_rdna2.cu` L193-L194, `gdn_prefill_prep_rdna2.cu` L84-L85, `gdn_prefill_solve_wy_rdna2.cu` L127-L128, dest at 1dc3bac4. https://github.com/opengfx1030/vllm-rdna/blob/1dc3bac4cda3201a1b4fb345e044578e84a272cf/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L47-L68
 [^gdn-tip-o]: `GDN_BV = 32` (L51) and the LDS byte constants (L66-L77) in `csrc/rocm/gdn_prefill_o_rdna2.cu`, dest at 1dc3bac4; this file arrived in the v0.31.0 port commit `00ac7eec6577c7c050795e4b0dbf37c2191169d8` ("RDNA2 HIP kernel library and op bindings"). https://github.com/opengfx1030/vllm-rdna/blob/1dc3bac4cda3201a1b4fb345e044578e84a272cf/csrc/rocm/gdn_prefill_o_rdna2.cu#L51-L77
+[^t32-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`32d4cd8589dc655794d33ea8959e54f16069f123`](https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123), "[ROCm][RDNA2] Upgrade fa_rdna2 prefill: 2D register tiling, double buffering, Wave32 ping-pong, sdot4 PV, L3 swizzle (#256)", committed 2026-12-04 07:21 Europe/Paris; range [`f860168a...32d4cd85`](https://github.com/opengfx1030/vllm-rdna/compare/f860168a8418fb6054deb66e6e1b35cc99597005...32d4cd8589dc655794d33ea8959e54f16069f123) (1 commit: `csrc/rocm/fa_rdna2.cu` +996/−302, `csrc/rocm/int8_fp16_kv_cache.cu` +443/−189, `csrc/rocm/int8_kv_layout_common.cuh` +33, `tests/kernels/attention/test_fa_rdna2_writer_layout.py`; nothing under `vllm/`). Read 2026-12-04 ~09:50 Paris (`git fetch`, `git show` / `git diff` only).
+[^t32-fa-host]: `fa_rdna2_prefill_paged_varlen_gqa_impl` grid and smem formula @ `32d4cd8589dc655794d33ea8959e54f16069f123`: [csrc/rocm/fa_rdna2.cu:5076-5119](https://github.com/opengfx1030/vllm-rdna/blob/32d4cd8589dc655794d33ea8959e54f16069f123/csrc/rocm/fa_rdna2.cu#L5076-L5119)
+[^t32-pr]: PR [#256](https://github.com/opengfx1030/vllm-rdna/pull/256) body (head `7e2c981993` vs base `1f74ef02f3`; `csrc/rocm/fa_rdna2.cu`, `int8_fp16_kv_cache.cu` and `int8_kv_layout_common.cuh` are identical at `1f74ef02` and `f860168a8418fb6054deb66e6e1b35cc99597005`), "Kernel-by-Kernel Before vs After" table (ROCm 7.14.0 `clang++ -Rpass-analysis=kernel-resource-usage`) and "Claims" 1–5; squash-merged as `32d4cd8589dc655794d33ea8959e54f16069f123`.

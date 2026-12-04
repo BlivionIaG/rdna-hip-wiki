@@ -113,7 +113,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | [attention/mla-sparse.md](attention/mla-sparse.md) | scalar fp32 FMA | Decode + prefill HIP in `rdna/dsv4/sparse_mla_decode.cu` at `1dc3bac4`; DSv4 selects it when the ops are built |
 | [attention/lightning-indexer.md](attention/lightning-indexer.md) | `fdot2` at `1dc3bac4` (scalar half FMA at `9a344444`) | `rdna/dsv4/indexer_mqa_logits.cu` decode + prefill at `1dc3bac4` |
 | [attention/sage-qk.md](attention/sage-qk.md) | QK `sdot4`, PV `fdot2` | Spec |
-| [attention/kv-int8.md](attention/kv-int8.md) | i8 load + cvt → `fdot2` | Kernels built, not wired at `1dc3bac4` (RDNA_ATTN accepts auto/float16 KV only) |
+| [attention/kv-int8.md](attention/kv-int8.md) | i8 load + cvt → `fdot2`; `int8_fp16_block` prefill QK and PV `sdot4` @ `32d4cd85` | *Historical:* built, not wired at `1dc3bac4`. Opt-in `int8_fp16_block` since `b473bbad`; PV `sdot4` from `32d4cd85` (#256) |
 | [attention/triton-attention-gfx1030.md](attention/triton-attention-gfx1030.md) | stock Triton attention baseline + ISA map | Baseline evidence @ vLLM `49fb2ee`, not tuning. FP16 only |
 
 ### Linear attention — [linear-attn/](linear-attn/README.md)
