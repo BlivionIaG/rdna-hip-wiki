@@ -31,6 +31,7 @@ sources:
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/skinny_gemms.cu
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/ops.h
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/torch_bindings.cpp
+  - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
 ---
 # Triton JIT graph-breaks → HIP AOT (after RMSNorm)
 
@@ -112,7 +113,7 @@ LDS: keep the WG under 64 KiB. Occupancy = min(VGPR, LDS, SIMD). Do not pin `(N,
 - extras commits: `8e35767f` (HIP AOT RMSNorm), `f22a15b6` (64-bit shfl + global-scope entries), `83de31cf` (namespace braces)
 - extras files: `csrc/rocm/layernorm.cu`, `CMakeLists.txt` gfx1030 `VLLM_ROCM_EXT_SRC` (~1462–1479 at the cited SHA; L1519–L1550 at `1dc3bac4`) + unconditional EXL3/`layernorm.cu` (~1495–1500; L1570–L1575 at `1dc3bac4`), `vllm/_custom_ops.py` `rms_norm` → `_rocm_C` if present, `vllm/model_executor/layers/layernorm.py` `forward_rocm`
 - Triton still on ROCm path @ `83de31cf`: `causal_conv1d.py` L16 `_causal_conv1d_fwd_kernel` + L775 `_update_kernel`; `rotary_embedding/common.py` `ApplyRotaryEmb.forward_hip`; `activation.py` `_swiglustep_and_mul_kernel`; `fused_moe/experts/triton_moe.py`; `third_party/flash_linear_attention/ops/fused_gdn_prefill_post_conv.py`; `v1/attention/ops/triton_*.py`
-- HIP already: `fa_rdna2.cu`, `q_gemm_rdna2*.cu`, `gdn_*_rdna2.cu`, `exl3_dot2_*.cu`
+- HIP already: `fa_rdna2.cu` *(now `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu`, split at `315fcb70`)*[^t57-tip], `q_gemm_rdna2*.cu`, `gdn_*_rdna2.cu`, `exl3_dot2_*.cu`
 - GDN HIP vs Triton: [gdn-decode.md](../linear-attn/gdn-decode.md), [gdn-prefill.md](../linear-attn/gdn-prefill.md)
 
 [^c-83de31cf]: BlivionIaG/vllm commit [`83de31cf`](https://github.com/BlivionIaG/vllm/commit/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb) (2026-09-01) — "fix(rocm/layernorm): close namespace braces before global-scope public entries".
@@ -145,3 +146,4 @@ LDS: keep the WG under 64 KiB. Occupancy = min(VGPR, LDS, SIMD). Do not pin `(N,
 [^f-a01f-layernorm-py]: `vllm/model_executor/layers/layernorm.py` `RMSNorm` L37-L135 (`forward_native` L75-L96, `forward_cuda` L98-L115, no `forward_rocm`), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/model_executor/layers/layernorm.py#L37-L135
 [^f-a01f-custom-ops-py]: `vllm/_custom_ops.py` `rms_norm` L239-L257 and `fused_add_rms_norm` L343-L357 (`hasattr(torch.ops._rocm_C, ...)` then `_rocm_C` call), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/_custom_ops.py#L239-L357
 [^f-a01f-cmake]: `CMakeLists.txt` L1572-L1578 (`VLLM_ROCM_EXT_SRC` EXL3 list plus `csrc/rocm/layernorm.cu`), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/CMakeLists.txt#L1570-L1578
+[^t57-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042), "[ROCm][FA-RDNA2] Split TUs, KVStorageTraits policy, and frozen RdnaAttnConfig (#257)", committed 2026-12-04 12:39 Europe/Paris (git); `csrc/rocm/fa_rdna2.cu` removed, `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu` and three headers added; range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042). Read 2026-12-04 ~13:05 Paris.
