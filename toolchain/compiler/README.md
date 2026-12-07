@@ -1,7 +1,8 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-03
+updated: 2026-12-07
 sources:
+  - "https://github.com/ROCm/TheRock/issues/10537"
   - "https://github.com/llvm/llvm-project/issues/248118"
   - "https://github.com/iree-org/iree/issues/25375"
   - https://github.com/ROCm/llvm-project/issues/5318
@@ -246,6 +247,14 @@ For us: this was not measured on Linux, on ROCm 7.14.0, or on gfx1030 / gfx900. 
 
 For us: a bit-exact parity test between a fused kernel and its reference on gfx1030 or gfx1100 needs either the same `-ffp-contract` setting on both sides or an FMA-sized tolerance. Record the contraction flag next to the compiler version in any parity report. Not tested here on 7.14.0.
 
+## Gotcha — no-return `global_atomic_add_f32` can be wrong on gfx1201 under concurrent kernels
+
+[TheRock#10537](https://github.com/ROCm/TheRock/issues/10537) (open, filed 2026-12-07 14:41 UTC) reports that three consecutive no-return `global_atomic_add_f32` at the end of a GROMACS non-bonded i-force reduction occasionally produce wrong forces (NaN) on an RX 9070 XT (**gfx1201**, ROCm 10.2, AMD clang 24.0.0git) when other kernels run concurrently. Inserting `s_wait_storecnt 0x0` immediately after those atomics, or replacing them with a CAS loop, cleared it (0/8). The same binary never failed on an RX 7800 XT (**gfx1101**) in the same PC (0/1512). The reporter could not yet isolate it in a small kernel.[^rock10537]
+
+The generated code restores `EXEC` immediately after the three atomics (no `s_wait_alu` first) and later rewrites the data VGPR with an LDS instruction. `AMD_SERIALIZE_KERNEL=3` also avoided the failures; `GPU_MAX_HW_QUEUES=1` did not (4/8).
+
+Leave for dest: this is gfx1201-only in the report, on ROCm 10.2, and not reproduced on gfx1101. If we emit no-return `global_atomic_add_f32` on gfx12, wait with `s_wait_storecnt` after the atomics until the compiler does. Untested on gfx1030 and on 7.14.0 (unsourced).
+
 ## `-O0` integer divide, and wave64
 
 [TheRock#7751](https://github.com/ROCm/TheRock/issues/7751) is **closed**. The issue body reports that ROCm 7.2.4 and 7.14 miscompile i32 `udiv` / `urem` at `-O0` on gfx1034 (float reciprocal instead of the integer path). The same kernels were correct at `-O1`/`-O2`/`-O3`, and correct at `-O0` on ROCm 6.4.3. `schung-amd` commented that they reproduced it on gfx1100, and later that it should be fixed in current nightlies via llvm-project#201186 and llvm-project#202753.[^tr7751] Live extras stay `-O3` on 7.14.0.
@@ -302,3 +311,5 @@ For us: a bit-exact parity test between a fused kernel and its reference on gfx1
 [^iree25375]: iree-org/iree#25375, open, filed 2026-12-02 12:32 UTC (IREE main ba3c1769; gfx1100/gfx1201 emit iu8 WMMA with neg_lo:[1,1,0] for u8 inputs; qlinearmatmul uint8 tests all zeros after #25365). https://github.com/iree-org/iree/issues/25375
 [^llvm248118]: llvm/llvm-project#248118, open, filed 2026-12-02 16:25 UTC by jeffdaily (reduced IR, llc -O3 aborts on gfx90a/942/950/1100/1201/1250, -O0 ok; ROCm 7.13 and 10.1 AMD clang also; v2bf16 pattern from #225303). https://github.com/llvm/llvm-project/issues/248118
 [^hrx3582]: ROCm/hrx-system#3582, open, issue body read 2026-12-02 (no comments). https://github.com/ROCm/hrx-system/issues/3582
+
+[^rock10537]: ROCm/TheRock#10537, open, filed 2026-12-07 14:41 UTC, no comments yet; issue body (RX 9070 XT gfx1201, ROCm 10.2, AMD clang 24.0.0git; RX 7800 XT 0/1512; workaround `s_wait_storecnt 0x0` or CAS; GROMACS https://gitlab.com/gromacs/gromacs/-/issues/5853). https://github.com/ROCm/TheRock/issues/10537

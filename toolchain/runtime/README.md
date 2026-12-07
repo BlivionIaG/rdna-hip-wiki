@@ -1,6 +1,6 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-03
+updated: 2026-12-07
 sources:
   - "https://github.com/pytorch/pytorch/issues/207633"
   - https://github.com/pytorch/pytorch/issues/204212
@@ -90,11 +90,14 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/50570499f83e70e038a631ffa223be4e26fa6590
   - https://github.com/ROCm/TheRock/blob/main/docs/packaging/python_packaging.md
   - https://github.com/ROCm/rocm-systems/issues/14778
+  - https://github.com/ROCm/TheRock/issues/10538
+  - https://github.com/ROCm/rocm-systems/issues/17696
+  - https://github.com/ROCm/TheRock/issues/9297
 ---
 
 # HIP runtime
 
-Date: **2026-10-16** (page); mlock / HWQ / TheRock lib-path note **2026-11-06**; V620 stall oversubscription update **2026-11-13**, two-class / GFXOFF-not-sufficient update **2026-11-16**. Live dest stays ROCm **7.14.0** ([pin](../pin/README.md)). TheRock systems-pin chronology is [../log/runtime-scans.md](../log/runtime-scans.md). MIOpen's GEMM backend is a library routing fact: [libraries/](../libraries/README.md). Pinned-host mlock, `GPU_MAX_HW_QUEUES` 4-vs-2 ABBA, and TheRock `_rocm_sdk_core/lib` layout: [pinned-host-mlock-hwq.md](pinned-host-mlock-hwq.md).
+Date: **2026-10-16** (page); mlock / HWQ / TheRock lib-path note **2026-11-06**; V620 stall oversubscription update **2026-11-13**, two-class / GFXOFF-not-sufficient update **2026-11-16**; gfx12 HWQ and barrier stall **2026-12-07**. Live dest stays ROCm **7.14.0** ([pin](../pin/README.md)). TheRock systems-pin chronology is [../log/runtime-scans.md](../log/runtime-scans.md). MIOpen's GEMM backend is a library routing fact: [libraries/](../libraries/README.md). Pinned-host mlock, `GPU_MAX_HW_QUEUES` 4-vs-2 ABBA, and TheRock `_rocm_sdk_core/lib` layout: [pinned-host-mlock-hwq.md](pinned-host-mlock-hwq.md).
 
 ## Allocator paths
 
@@ -209,6 +212,25 @@ A later paired ABBA for `GPU_MAX_HW_QUEUES` 4 vs 2 on a TP4 gfx1030 Flash-Next s
 **Cross-device event waits plus SDMA copies hang a two-GPU allreduce (2026-12-03).** [llama.cpp#33637](https://github.com/ggml-org/llama.cpp/issues/33637) (open) reports that `--split-mode tensor` on 2× RX 6900 XT (gfx1030, PCIe, no P2P, ROCm 7.2) deadlocks during a 114K-token prefill in `ggml_cuda_ar_allreduce`, with the host in `hipEventSynchronize`. Above `GGML_CUDA_AR_COPY_THRESHOLD` (1 MiB default) the allreduce uses `hipMemcpyAsync` on a side stream and `hipStreamWaitEvent` on events recorded on the peer device. Forcing every size onto that path hung before 2,048 tokens. `GGML_CUDA_AR_COPY_THRESHOLD=0`, which uses kernels writing pinned host memory with same-device events only, ran 3 of 3 at about 313 prompt t/s and 26.3 gen t/s, against 413 and 18.3 for layer split. Changing pool depth or the BF16 wire format only moved the hang point.[^q-l33637] For our multi-GPU HIP code: avoid per-step cross-device `hipStreamWaitEvent` chains on gfx1030 pairs without P2P, or keep a kernel-and-host-flag fallback. Single report, not tested here.
 
 For our V620 hosts: read `mec_fw_version` on every card and record it next to the ROCm pin in any stall report. Firmware `0x86` is not a fix on its own. The more direct check is the HQD budget: count compute queues per card across every process (each HIP process opens up to `GPU_MAX_HW_QUEUES` per priority, plus internal queues), keep the total at or under the 8 HQDs KFD exposes, and treat any `Runlist is getting oversubscribed` line in `dmesg` as the warning sign. Keep `GPU_MAX_HW_QUEUES=2` (or 1 on side processes sharing the card) as the fallback on any firmware. When a stall reproduces, also try GFXOFF off (debugfs `amdgpu_gfxoff` set to 0, reverts on reboot) as a diagnostic, since AMD's current lead is a doorbell lost around a GFXOFF transition. GFXOFF off is not a substitute for the queue budget: reporters on gfx1030 and gfx1201 still stalled with it off whenever queues exceeded hardware slots, and only the queue cap cleared those. This is a firmware and queue-count matter, not a ROCm pin change. Not tested on our hardware.
+
+### gfx12: default `GPU_MAX_HW_QUEUES` (4) can cost up to 2× on multi-stream apps
+
+[TheRock#10538](https://github.com/ROCm/TheRock/issues/10538) (open, filed 2026-12-07 14:44 UTC) and [rocm-systems#17696](https://github.com/ROCm/rocm-systems/issues/17696) (open, filed 2026-12-07 14:52 UTC) report that on an RX 9070 XT (**gfx1201**, ROCm 10.2, in-tree amdgpu, MES `0x97` and `0x89`) three or more hardware queues add about 10–15 µs per kernel, and a barrier-bit AQL packet is followed by a ~95 µs stall once the previous kernel is longer than about 16 µs (~73 µs with the COMPUTE power profile). The launch cost already shows up in raw HSA (hand-written AQL packets and a doorbell), so it is below HIP/CLR. On the same PC, an RX 7800 XT (**gfx1101**) is as fast or faster with 3–4 queues as with 2, and its barrier gap is smaller (~55 µs, and only after ~87 µs kernels).[^q-10538]
+
+Host time per empty kernel, in µs, from the issue body:
+
+| N queues | 1 | 2 | 3 | 4 | 8 |
+|---|---|---|---|---|---|
+| gfx1201, raw HSA | 3.2 | 1.6 | 11.2 | 8.3 | 6.9 |
+| gfx1201, HIP | 2.8 | 1.4 | 12.8 | 12.0 | 6.8 |
+| gfx1101, raw HSA | 3.4 | 1.8 | 1.4 | 1.1 | 5.0 |
+| gfx1101, HIP | 3.0 | 1.7 | 1.2 | 1.2 | 1.1 |
+
+The reporter notes both cards report `compute_hqd_mask 0x0000000c`, but `kfd/hqds` shows compute HQD slots on **two MEC pipes** on gfx1201 (pipes 0–1, queues 2–3) and on **four pipes** on gfx1101, so with three queues two of them share a pipe only on gfx1201, which matches the jump between two and three queues.[^q-10538]
+
+[rocm-systems#17696](https://github.com/ROCm/rocm-systems/issues/17696) asks that the default `GPU_MAX_HW_QUEUES` be 2 on gfx12 until that is fixed. On gfx1201, a 4-stream HIP launch bench went from 11.05 µs to 1.46 µs per kernel with `GPU_MAX_HW_QUEUES=2`, and GROMACS water 3k went from 334 to 685 ns/day. On gfx1101 the default of 4 is better (4 streams: 0.95 µs; `GPU_MAX_HW_QUEUES=2`: 1.25 µs).[^q-17696] This is the same family as [TheRock#9297](https://github.com/ROCm/TheRock/issues/9297) (gfx1201 `hipStreamWaitEvent` overhead, gone at `GPU_MAX_HW_QUEUES` ≤ 2; the title says it is not on gfx1030).
+
+For us: do not change the gfx1030 or gfx1100 `GPU_MAX_HW_QUEUES` default on the strength of these reports. gfx1101 got slower with the cap at 2. On a gfx1201 box, try `GPU_MAX_HW_QUEUES=2` for multi-stream work. Not measured on 7.14.0. No dest pin change.
 
 ### gfx1030 SDMA copies stalling after GFXOFF (two cards)
 
@@ -420,3 +442,6 @@ Since Linux 6.14 the `dmem` cgroup controller can cap a container's VRAM on amdg
 [^q-10467]: ROCm/TheRock#10467, "[gfx1030] Model load hangs forever in a HIP wait under default deferred loading; HIP_ENABLE_DEFERRED_LOADING=0", open, filed 2026-12-03, read 2026-12-04. https://github.com/ROCm/TheRock/issues/10467
 [^q-l33637]: ggml-org/llama.cpp#33637, "Eval bug: HIP tensor split deadlocks in internal AllReduce copy-engine path during long prefill", open, filed 2026-12-03, read 2026-12-04. https://github.com/ggml-org/llama.cpp/issues/33637
 [^clr301]: ROCm/clr#301, open, filed 2026-12-07, no comments yet. https://github.com/ROCm/clr/issues/301
+
+[^q-10538]: ROCm/TheRock#10538, open, filed 2026-12-07 14:44 UTC, no comments yet; issue body (RX 9070 XT gfx1201 vs RX 7800 XT gfx1101, same PC, Ubuntu 26.04, kernel 7.0.0-44, ROCm 10.2, MES 0x97/0x89, raw-HSA table, barrier-gap numbers, HQD pipe layout, link to #9297). Reproducer: https://github.com/bryancantero/gfx1201-gromacs-investigation/tree/main/bench/small-kernels. https://github.com/ROCm/TheRock/issues/10538
+[^q-17696]: ROCm/rocm-systems#17696, open, filed 2026-12-07 14:52 UTC, no comments yet; issue body (HIP 4-stream 11.05 µs → 1.46 µs with GPU_MAX_HW_QUEUES=2, GROMACS 334 → 685 ns/day, gfx1101 default better). https://github.com/ROCm/rocm-systems/issues/17696

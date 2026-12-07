@@ -2,6 +2,9 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/TheRock/issues/10537"
+  - "https://github.com/ROCm/TheRock/issues/10538"
+  - "https://github.com/ROCm/rocm-systems/issues/17696"
   - "https://github.com/pytorch/pytorch/issues/207633"
   - "https://github.com/llvm/llvm-project/issues/248118"
   - "https://github.com/iree-org/iree/issues/25375"
@@ -879,3 +882,12 @@ Compared with the domain pass of 2026-12-04 ~10:40. Releases unchanged (therock-
 | [llvm#249544](https://github.com/llvm/llvm-project/pull/249544) | Watch (compiler) | Splits the pre-GFX12 lgkmcnt timeline in SIInsertWaitcnts; upstream PR, open. |
 | [AMDMIGraphX#5656](https://github.com/ROCm/AMDMIGraphX/pull/5656), [FlyDSL#1572](https://github.com/ROCm/FlyDSL/pull/1572), [hrx-system#3633](https://github.com/ROCm/hrx-system/issues/3633) | Leave | conv3x3s2 gated to gfx11/gfx12; FlyDSL `wave_id()` rejected before gfx12 instead of aborting isel; Loom MoE expert streaming feature request. |
 
+
+## 2026-12-07 ~16:00 — hourly scan (gfx1201 no-return atomic and default HWQ=4 cost; not dest)
+
+Compared with the domain pass of 2026-12-07 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). TheRock main is `198aac0075ca` (2026-12-07 14:56 Europe/Paris, Windows rocgdb topology flag, not RDNA). Watched PR [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) still open.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [TheRock#10538](https://github.com/ROCm/TheRock/issues/10538) / [rocm-systems#17696](https://github.com/ROCm/rocm-systems/issues/17696) | Watch (runtime, gfx12) | gfx1201: 3+ hardware queues add ~10–15 µs/kernel (raw HSA, so below HIP); barrier packets stall ~95 µs. `GPU_MAX_HW_QUEUES=2` removes the launch penalty (11.05 → 1.46 µs) and roughly doubles a GROMACS water-3k rate. gfx1101 is faster at the default of 4. Same family as #9297. Do not change the gfx1030/gfx1100 default from this. Added to [runtime/](../runtime/README.md). |
+| [TheRock#10537](https://github.com/ROCm/TheRock/issues/10537) | Leave (compiler, gfx1201) | No-return `global_atomic_add_f32` can be wrong under concurrent kernels in a GROMACS NB reduction; `s_wait_storecnt 0x0` after the atomics, or a CAS loop, clears it. Same code 0/1512 on gfx1101. Not isolated in a small kernel. Added to [compiler/](../compiler/README.md). |
