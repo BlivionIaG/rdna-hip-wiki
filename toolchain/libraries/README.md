@@ -1,7 +1,8 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-03
+updated: 2026-12-07
 sources:
+  - https://github.com/ROCm/rocm-libraries/pull/15795
   - https://github.com/ROCm/rocm-libraries/pull/12343
   - https://github.com/ROCm/TheRock/pull/10428
   - https://github.com/ROCm/rocm-libraries/pull/16831
@@ -100,6 +101,8 @@ hipBLASLt is the Linux MIOpen GEMM backend in the gfx1030 triage above, and the 
 ### rocKE / hipDNN generic targets
 
 [rocm-libraries#13150](https://github.com/ROCm/rocm-libraries/pull/13150) (merged 2026-10-16 00:05 UTC; not yet in a TheRock pin as of this pass) builds RDNA WMMA SDPA once as `gfx11-generic` (gfx1100, gfx1101, gfx1102, gfx1103, gfx1150, gfx1151, gfx1152, gfx1153) and `gfx12-generic` (gfx1200, gfx1201). The PR does not list gfx1030 or gfx900.[^ke13150] [rocm-libraries#13129](https://github.com/ROCm/rocm-libraries/pull/13129) (open) lets hipDNN kernel descriptors name those generic targets.[^dnn13129] A specific processor id still wins when the caller sets one; the PR says `base_arch_from_target_id()` is unchanged.[^ke13150]
+
+[rocm-libraries#15795](https://github.com/ROCm/rocm-libraries/pull/15795) (merged 2026-12-07 17:52 UTC as `3ac894fdd4fa`) registers per-arch tuned tables for rocKE's general SDPA backward on **gfx1151 and gfx1201** only: 27 entries each (10 at d=64, 17 at d=128), selected and verified on device. The PR says it does not change kernels or emitted IR, and it leaves the gfx942 / gfx950 tables alone. It does not list gfx1030 or gfx1100. The gfx1151 / gfx1201 shards of the backward AOT engine and the per-arch UHD ranker are later work on the same ticket.[^ke15795] Leave for dest; Watch only if a later pin picks up official rocKE backward on those arches.
 
 ### Nightly rocBLAS xml wrapper
 
@@ -255,3 +258,4 @@ For us: the fork's harness puts `$SITE/_rocm_sdk_core/lib/host-math/lib` on `LD_
 [^tr10428]: TheRock#10428, merged 2026-12-03 01:25:53 UTC, bump rocm-libraries 20cf082 → ac951eb (before #12343). https://github.com/ROCm/TheRock/pull/10428
 [^prim16831]: rocm-libraries#16831, merged 2026-11-27 03:49 UTC (merge 962bf21ec6c7), PR body (regression since #13311, ~5x radix-sort compile, XLA 900 s limit on TheRock 10.3 nightlies, supersedes #16649, gfx10-3-generic abort on gfx1030); #13311 merged 2026-10-20 15:24 UTC. https://github.com/ROCm/rocm-libraries/pull/16831
 [^tr10499]: TheRock#10499, open, filed 2026-12-04; maintainer comment 2026-12-04 20:30 UTC; fix PR TheRock#10500 open. https://github.com/ROCm/TheRock/issues/10499
+[^ke15795]: rocm-libraries#15795, merged 2026-12-07 17:52 UTC as 3ac894fdd4faff32aea883eb6088a008f47c9da0 (PR body: 27 entries each for gfx1201 and gfx1151, 10 at d=64 and 17 at d=128; no kernel or emitted-IR change; AOT engine shards and UHD ranker deferred; ASIC coverage gfx1201 and gfx1151 only). https://github.com/ROCm/rocm-libraries/pull/15795

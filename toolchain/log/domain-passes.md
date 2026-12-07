@@ -2,6 +2,8 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/rocm-libraries/pull/15795"
+  - "https://github.com/ROCm/TheRock/issues/10527"
   - "https://github.com/ROCm/TheRock/issues/10537"
   - "https://github.com/ROCm/TheRock/issues/10538"
   - "https://github.com/ROCm/rocm-systems/issues/17696"
@@ -891,3 +893,12 @@ Compared with the domain pass of 2026-12-07 ~10:30. **No dest bump** (live **7.1
 |---|---|---|
 | [TheRock#10538](https://github.com/ROCm/TheRock/issues/10538) / [rocm-systems#17696](https://github.com/ROCm/rocm-systems/issues/17696) | Watch (runtime, gfx12) | gfx1201: 3+ hardware queues add ~10–15 µs/kernel (raw HSA, so below HIP); barrier packets stall ~95 µs. `GPU_MAX_HW_QUEUES=2` removes the launch penalty (11.05 → 1.46 µs) and roughly doubles a GROMACS water-3k rate. gfx1101 is faster at the default of 4. Same family as #9297. Do not change the gfx1030/gfx1100 default from this. Added to [runtime/](../runtime/README.md). |
 | [TheRock#10537](https://github.com/ROCm/TheRock/issues/10537) | Leave (compiler, gfx1201) | No-return `global_atomic_add_f32` can be wrong under concurrent kernels in a GROMACS NB reduction; `s_wait_storecnt 0x0` after the atomics, or a CAS loop, clears it. Same code 0/1512 on gfx1101. Not isolated in a small kernel. Added to [compiler/](../compiler/README.md). |
+
+## 2026-12-07 ~18:58 — hourly scan (rocKE SDPA backward tables for gfx1151/gfx1201; not dest)
+
+Compared with the hourly scan of 2026-12-07 ~16:00. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). TheRock main is `d1dec363dbd7` (2026-12-07 17:41 Europe/Paris, libhipcxx bump #10528, not an RDNA dest lever). Watched PR [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) still open.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-libraries#15795](https://github.com/ROCm/rocm-libraries/pull/15795) | Leave (libraries, gfx1151/gfx1201) | Official rocKE general SDPA backward tuned tables: 27 entries each for gfx1151 and gfx1201 (10 at d=64, 17 at d=128). No kernel or IR change. gfx1030 and gfx1100 are not in the PR. AOT engine shards and the UHD ranker are later. Added to [libraries/](../libraries/README.md). |
+| [TheRock#10527](https://github.com/ROCm/TheRock/issues/10527) | Leave (Windows) | Windows PyTorch nightly wheels fail to link `gloo_hip` after pytorch#207665 switched HIP to `clang-cl`. `/Fo` makes every arch write the same intermediate, so gfx90c bitcode is packaged under every arch label (`invalid cpu '…' for subarch amdgpu9.0c`). Linux dest and release-branch builds (still `clang++`) are unaffected. Workaround PR pytorch#208441; clang fix llvm#215663. |
