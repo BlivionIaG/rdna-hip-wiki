@@ -116,9 +116,14 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/csrc/rocm/qsa_kvstream_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/models/qwen4_exp/amd/qsa_kvstream.py
   - https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/rdna_dense_int8.py
-updated: 2026-12-03
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
+updated: 2026-12-07
 ---
 # Qwen3.8-Flash-Next / Qwen4Exp HIP — tip `8960a3bc`
+
+## Update @ `e7dce791`: Flash-Next prefill fusions, QSA prefill, GDN pipe32, PLE kernels (#267, #269) (2026-12-07)
+
+The range `315fcb70 → e7dce791` adds QSA dense causal prefill and the MQA prefill indexer ([attention/qsa-prefill-rdna2.md](../attention/qsa-prefill-rdna2.md)). It also adds the GDN `pipe32` / in-place / fused kkt + solve_wy / conv + prep kernels ([linear-attn/gdn-prefill.md](../linear-attn/gdn-prefill.md)), the HC / SE / GDN / QSA int8 quant epilogues and W8A16 small-M ([gemm-moe/w8a8-w8a16-w4a8-gemm.md](../gemm-moe/w8a8-w8a16-w4a8-gemm.md)), and PLE + fused QK-norm-RoPE-gate ([models/qwen4-35b-a3b-hip.md](qwen4-35b-a3b-hip.md)). The `VLLM_RDNA_PLE_CONV_HIP` default disagrees between `ple.py` (`"1"`) and `envs.py` (`"0"`).[^e7fn-tip]
 
 ## Update at dest `rdna_extras` @ `01ff11c8` (checked 2026-12-03)
 
@@ -592,3 +597,4 @@ FA prefill leftover still first (`__launch_bounds__(*, 1)`). ticket-26 EXL3 `-cb
 [^01f-q-kvi]: [kv_cache_interface.py:1704-1709](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/v1/kv_cache_interface.py#L1704-L1709); [`3a9a20c9` diff](https://github.com/opengfx1030/vllm-rdna/commit/3a9a20c981ffd9ea5b6dea779d11e532434f4b71).
 [^01f-q-259]: [`212539e4`](https://github.com/opengfx1030/vllm-rdna/commit/212539e42d6f6937038249c7f010341e769d68e4) / PR [#259](https://github.com/opengfx1030/vllm-rdna/pull/259) body (author's failure analysis and PPL figures, not reproduced); [rdna_dense_int8.py:79-191](https://github.com/opengfx1030/vllm-rdna/blob/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0/vllm/model_executor/layers/rdna_dense_int8.py#L79-L191).
 [^c-b71ef50a-259]: Rows-per-step correction, written at dest head [`b71ef50a`](https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af): PR [#259](https://github.com/opengfx1030/vllm-rdna/pull/259) (author's analysis) keys the failure modes on M, the rows in a step (`_rdna_hc_mix` overwrite 17 ≤ M ≤ 63, SharedExpertsRunner stream race 33 ≤ M ≤ 256; its M=24 repro also uses graph capture), not on prefill vs decode. The fix [`212539e4`](https://github.com/opengfx1030/vllm-rdna/commit/212539e42d6f6937038249c7f010341e769d68e4) is an ancestor of `b71ef50a`; the bug entered with #252 [`0b3cc2e3`](https://github.com/opengfx1030/vllm-rdna/commit/0b3cc2e3a501957294b99c2b5697ff8dd3d7c44f).
+[^e7fn-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) (#269, committed 2026-12-07 02:07 Europe/Paris), with [`12e29405fa256ea4ee0d4d68ae56c86e922ec20d`](https://github.com/opengfx1030/vllm-rdna/commit/12e29405fa256ea4ee0d4d68ae56c86e922ec20d) (#267).

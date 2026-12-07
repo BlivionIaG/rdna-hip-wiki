@@ -1,6 +1,6 @@
 ---
 title: "rdna_hint_flex (HadamardINT2-FP16 v3.2) on gfx1030 — kernel contract"
-updated: 2026-12-02
+updated: 2026-12-07
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
   - https://github.com/opengfx1030/vllm-rdna/compare/8015ea485b7f6c0298d8f98ce6e824ce1c444c45...b74028935393d1e21f73f80f65f506c9ea4639af
@@ -33,8 +33,13 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/rdna_hint_flex_dense_gemm_table.cuh
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex_names.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
 ---
 # rdna_hint_flex (HadamardINT2-FP16 v3.2) on gfx1030 — kernel contract
+
+## Update @ dest `rdna_extras` `e7dce791`: small-tile dense designs D7–D12 (#264) (2026-12-07)
+
+#264 adds six small-tile dense designs, D7–D12: 16×16, 16×32, 32×32, 32×64, 64×64 and 16×64, all with BK 64. On box clang 17 they take 40–190 VGPR and 8,192–32,768 B LDS, with 0 spills and 0 scratch. The 64×64 design is LDS-bound at 4 WG/WGP. The PR quotes "38-203 VGPR, 27-28 SGPR, 8-32 KiB LDS, 0 spills, 0 scratch". The designs run only under `VLLM_RDNA_HIP_PREFILL_GEMM=1`, which defaults to `"0"`.[^e7hf-tip]
 
 New at dest `rdna_extras` tip `b7402893` (`b74028935393d1e21f73f80f65f506c9ea4639af`, read 2026-10-29). The format first landed as "HI2" (`c7bf3c96`) and was renamed `rdna_hint_flex` in `f2ac9370`; the source file is `csrc/rocm/rdna_hint_flex_rdna2.cu`.[^cmp][^hdr] It is built only in the gfx1030 HIP list (`VLLM_GPU_ARCHES MATCHES "gfx1030"`).[^cmake] The kernel itself needs fp16 activations ("RDNA2 has no bf16 dot") with K a positive multiple of 64.[^checkact] No tok/s here.
 
@@ -217,3 +222,4 @@ Dest moved `1f74ef02` → `8b61c6ae`.[^8b6-hf-tip]
 [^b47-names]: `HI2_QUANT_METHOD`, `HI2_QUANT_METHOD_ALIASES` @ `b473bbad`: [rdna_hint_flex_names.py](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/rdna_hint_flex_names.py); kernels [csrc/rocm/hi2_rdna2.cu](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/hi2_rdna2.cu).
 [^8b6-hf-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (2026-12-02 13:57 Paris); range [`1f74ef02...8b61c6ae`](https://github.com/opengfx1030/vllm-rdna/compare/1f74ef02f3b32ed4675ace360c4a53664e852646...8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a) (`git diff --stat`: no `rdna_hint_flex*` file).
 [^8b6-hf-gate]: [vllm/model_executor/layers/quantization/hi2.py:117-139](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2.py#L117-L139); [csrc/rocm/hi2_rdna2.cu:239-290](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/hi2_rdna2.cu#L239-L290); PR [#252](https://github.com/opengfx1030/vllm-rdna/pull/252).
+[^e7hf-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5); designs at [csrc/rocm/rdna_hint_flex_dense_gemm_rdna2.cu:74-79](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/rdna_hint_flex_dense_gemm_rdna2.cu#L74-L79) (added by [`b13917f1a126af74fcaefe76ea6145154374cb4d`](https://github.com/opengfx1030/vllm-rdna/commit/b13917f1a126af74fcaefe76ea6145154374cb4d), #264); gate [vllm/model_executor/layers/utils.py:57](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/utils.py#L57); PR #264 body <https://github.com/opengfx1030/vllm-rdna/pull/264> (read 2026-12-07). Box counts: clang 17.0.6 device-only build (harness in [gemm-moe/w8a8-w8a16-w4a8-gemm.md](../gemm-moe/w8a8-w8a16-w4a8-gemm.md#sources)).

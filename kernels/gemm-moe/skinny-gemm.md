@@ -53,8 +53,14 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/envs.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/utils.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/gate_linear.py
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
+updated: 2026-12-07
 ---
 # Skinny GEMM — silicon / HIP contract
+
+## Update @ dest `rdna_extras` `e7dce791` (2026-12-07)
+
+#264 doubles `gemv_f16_rdna2_` to 70 instantiations by adding nontemporal-load variants (30–73 VGPR, 0 spills), and #269 changes the `gemv_i8_rdna2_` unroll (max VGPR 110 → 101). Both counts are box clang 17. `gemv_f32acc_rdna2_` keeps its 144 B/lane scratch from before the range. Details are in [models/qwen4-35b-a3b-hip.md](../models/qwen4-35b-a3b-hip.md#decode-gemv--glue-264-269).[^e7sk-tip]
 
 ## Update at dest `rdna_extras` @ `b473bbad`: `gemv_f32acc_rdna2`, fixed-order fp32 GEMV (#233, opt-in) (checked 2026-11-30)
 
@@ -246,3 +252,4 @@ No change to the gfx1030 arch list (`HIP_SUPPORTED_ARCHS` is the same line as at
 [^b47-gate]: Router gate (`_RDNA2_ROUTER_GEMV_MAX_TOKENS = 8`) @ `b473bbad`: [gate_linear.py:546-556](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/fused_moe/router/gate_linear.py#L546-L556).
 [^b47-k]: `rdna2_f32acc_load8` and `gemv_f32acc_rdna2_` + launcher @ `b473bbad`: [csrc/rocm/skinny_gemms_rdna2.cu:557-570](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L557-L570), [L597-L681](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L597-L681); host checks [L683-L725](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/csrc/rocm/skinny_gemms_rdna2.cu#L683-L725).
 [^b47-cmake]: Per-file `-O3` list @ `b473bbad`: [CMakeLists.txt:1886-1899](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/CMakeLists.txt#L1886-L1899).
+[^e7sk-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5); [csrc/rocm/skinny_gemms_rdna2.cu:235](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/skinny_gemms_rdna2.cu#L235), [L424](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/skinny_gemms_rdna2.cu#L424).

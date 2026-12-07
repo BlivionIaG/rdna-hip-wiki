@@ -19,6 +19,8 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/00f106c5b035bd6d562267bfee9e4ac020b7055d/CMakeLists.txt
   - https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e
   - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
+updated: 2026-12-07
 ---
 # Kernels
 
@@ -30,12 +32,12 @@ Pages are grouped by topic. Each folder has its own README index; this page is t
 
 | Folder | What lives there | Pages |
 |---|---|---|
-| [quant/](quant/README.md) | Weight/activation format contracts: pack, dequant, which DOT. | 15 |
-| [gemm-moe/](gemm-moe/README.md) | Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. | 5 |
-| [attention/](attention/README.md) | Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, indexer. | 5 |
+| [quant/](quant/README.md) | Weight/activation format contracts: pack, dequant, which DOT. | 16 |
+| [gemm-moe/](gemm-moe/README.md) | Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. | 6 |
+| [attention/](attention/README.md) | Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, indexer. | 6 |
 | [linear-attn/](linear-attn/README.md) | Linear-attention / recurrent kernels: GDN decode + prefill, causal conv1d, FlashKDA. | 4 |
 | [aot-glue/](aot-glue/README.md) | Small HIP glue that replaces Triton JIT: RMSNorm, AOT list. | 2 |
-| [models/](models/README.md) | Model-specific HIP glue (one page per model family). | 3 |
+| [models/](models/README.md) | Model-specific HIP glue (one page per model family). | 4 |
 | [persistent/](persistent/README.md) | Persistent single-launch decode kernels (MonoKernel class): gfx1030 port plan. | 1 |
 | [overlays/](overlays/README.md) | Reviews of other gfx1030 trees we harvest from (read-only). | 2 |
 
@@ -43,7 +45,9 @@ Figures: [img/](img/) holds primary-source figures (each with caption, source an
 
 ## Silicon tip watermark
 
-Kernel pages are read through dest `rdna_extras` tip **`00f106c5`** (`00f106c5b035bd6d562267bfee9e4ac020b7055d`, merge of PR #196, 2026-11-23 03:44 Paris, read 2026-11-23).[^c-00f106c5] The range from `1e1cac53` brings in the upstream vLLM v0.34.0 merge (`2bf77978`).[^c-2bf77978] That merge splits the skinny GEMM build into per-family translation units and moves the fork's gfx10 GEMV/MoE kernels into `skinny_gemms_rdna2.cu`, while `HIP_SUPPORTED_ARCHS` and the gfx1030 source gate stay the same ([gemm-moe/skinny-gemm.md](gemm-moe/skinny-gemm.md)).[^f-00f106c5-cmake] The range also adds eight gfx1030-only Inkling-2-Mini sources ([models/inkling2-mini-hip.md](models/inkling2-mini-hip.md)), DPP `row_xmask` guards for non-gfx10+ device passes ([silicon/occupancy/dpp-crosslane-occupancy.md](../silicon/occupancy/dpp-crosslane-occupancy.md)), the EXL3 v2 geometry move ([silicon/formats/exl3.md](../silicon/formats/exl3.md)) and the `topk_log_softmax_rdna2` partial-block mask ([aot-glue/rdna-all-hip.md](aot-glue/rdna-all-hip.md)).[^c-00f106c5]
+Kernel pages are read through dest `rdna_extras` tip **`e7dce791`** (`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`, squash of PR #269, committed 2026-12-07 02:07 Paris, read 2026-12-07).[^c-e7dce791] From `315fcb70` the range has six commits. #264 brings up Qwen4-35B-A3B on TP4. #265 adds HI2 v5. #266 adds the new `qwen_vit_rdna2.cu`, which is the only CMake change: +2 lines, one in the gfx1030 source list and one in the per-file `-O3` list. #268 is Python only. #267 adds the Flash-Next prefill kernels. #269 adds the W8A16 small-M GEMM, PLE, the GDN `pipe32` kernel and the quant epilogues. New pages: [quant/hi2-v5.md](quant/hi2-v5.md), [gemm-moe/w8a8-w8a16-w4a8-gemm.md](gemm-moe/w8a8-w8a16-w4a8-gemm.md), [attention/qsa-prefill-rdna2.md](attention/qsa-prefill-rdna2.md) and [models/qwen4-35b-a3b-hip.md](models/qwen4-35b-a3b-hip.md). Updated pages: [linear-attn/gdn-prefill.md](linear-attn/gdn-prefill.md), plus short `e7dce791` sections in w8a8, w8a16, w4a8, rdna-hint-flex, causal-conv1d, skinny-gemm, inkling2-mini and qwen4exp-flash-next. Their VGPR, spill and scratch counts come from a box clang 17 build, not ROCm 7.14, and each page lists where the two disagree.
+
+*(Historical, `00f106c5`, read 2026-11-23)* Kernel pages are read through dest `rdna_extras` tip **`00f106c5`** (`00f106c5b035bd6d562267bfee9e4ac020b7055d`, merge of PR #196, 2026-11-23 03:44 Paris, read 2026-11-23).[^c-00f106c5] The range from `1e1cac53` brings in the upstream vLLM v0.34.0 merge (`2bf77978`).[^c-2bf77978] That merge splits the skinny GEMM build into per-family translation units and moves the fork's gfx10 GEMV/MoE kernels into `skinny_gemms_rdna2.cu`, while `HIP_SUPPORTED_ARCHS` and the gfx1030 source gate stay the same ([gemm-moe/skinny-gemm.md](gemm-moe/skinny-gemm.md)).[^f-00f106c5-cmake] The range also adds eight gfx1030-only Inkling-2-Mini sources ([models/inkling2-mini-hip.md](models/inkling2-mini-hip.md)), DPP `row_xmask` guards for non-gfx10+ device passes ([silicon/occupancy/dpp-crosslane-occupancy.md](../silicon/occupancy/dpp-crosslane-occupancy.md)), the EXL3 v2 geometry move ([silicon/formats/exl3.md](../silicon/formats/exl3.md)) and the `topk_log_softmax_rdna2` partial-block mask ([aot-glue/rdna-all-hip.md](aot-glue/rdna-all-hip.md)).[^c-00f106c5]
 
 *(Historical, `b7402893`, read 2026-10-29)* Kernel pages are read through dest `rdna_extras` tip **`b7402893`** (`b74028935393d1e21f73f80f65f506c9ea4639af`, merge of PR #147, read 2026-10-29).[^c-b7402893] From `8015ea48` the range adds two new HIP sources (`rdna_hint_flex_rdna2.cu` in the gfx1030 list, `rdna_expert_cache.cu` in the base ROCm list) and a Q32 fixed-point epilogue on the W4A16 kernels. Existing kernels keep their tiles, `__launch_bounds__` and DOT; the other changes are new template specializations (K2 offload stages, GDN diagnostics), the GDN norm reduction, and a 2 KiB static-LDS sort in QSA index expansion. Locks: [quant/rdna-hint-flex.md](quant/rdna-hint-flex.md), [gemm-moe/rdna2-moe-offload-q32.md](gemm-moe/rdna2-moe-offload-q32.md), [persistent/monokernel-gfx1030-dest.md](persistent/monokernel-gfx1030-dest.md) (GDN FP32 norm partials, K2 offload stages), [models/qwen4exp-flash-next-hip.md](models/qwen4exp-flash-next-hip.md) (QSA canonical order).[^c-b7402893-cmp]
 
@@ -83,10 +87,11 @@ flowchart TD
 |---|---|---|
 | [quant/w4a16.md](quant/w4a16.md) | nibble dequant → `fdot2` | **Most complete** (dense). MoE GPTQ in-tree + resident skinny opt-in @ `e1315629`; MoE AWQ Not done. Modes: [../engine/overview/coverage.md](../engine/overview/coverage.md) (W4A16 row; no separate engine W4A16 page exists). K_STEP split repair @ `3a0786ea` |
 | [quant/w4a8.md](quant/w4a8.md) | int4 W × int8 A → `sdot4` | **Live / opt-in** @ `3a0786ea`; MoE epilogue CAS default / fp32 scratch opt-in @ `30b0bd4e`. Default = W4A16 |
-| [quant/w8a16.md](quant/w8a16.md) | i8 → fp16 → `fdot2` | Incomplete. MoE in-tree; dense `.cu` absent at tip |
+| [quant/w8a16.md](quant/w8a16.md) | i8 → fp16 → `fdot2` | Incomplete. MoE in-tree; *historical @ `1dc3bac4`:* dense `.cu` absent at tip. Dense small-M @ `e7dce791` [^c-e7dce791] |
 | [quant/w8a16-fp8.md](quant/w8a16-fp8.md) | E4M3 bit-trick → `fdot2` (LUT historical) | Dense built; MoE `.cu` excluded from build at `1dc3bac4` |
 | [quant/w8a8-fp8.md](quant/w8a8-fp8.md) | both sides E4M3 → fp16 → `fdot2` | Incomplete. **Not** `sdot4` |
 | [quant/w8a8.md](quant/w8a8.md) | extras vs contract; dest native INT8 `sdot4` dense + HC prefill | **On dest, opt-in** @ `8d141bdc` [^c-8d141bdc]; *historical:* spec @ `83de31cf` |
+| [quant/hi2-v5.md](quant/hi2-v5.md) | FWHT + int8 A, int8 codebook W → `sdot4` | **New @ `ef865a0f`** (#265); unchanged at `e7dce791` [^c-e7dce791] |
 | [quant/mxfp4.md](quant/mxfp4.md) | E2M1 + E8M0 → `fdot2` | Incomplete |
 | [quant/int2.md](quant/int2.md) | i2 unpack → `fdot2` (later `sdot4`) | Spec. Mixed INT2/INT4 MoE = two unpackers, one DOT |
 | [quant/w4a4.md](quant/w4a4.md) | i4×i4 `sdot8` | Explore. After W8A8. Not E2M1 |
@@ -106,6 +111,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | [gemm-moe/int8-moe.md](gemm-moe/int8-moe.md) | W8A16 `fdot2` / W8A8 `sdot4` | Spec: dual route by expert rows/shape/scales |
 | [gemm-moe/triton-skinny-gemm.md](gemm-moe/triton-skinny-gemm.md) | stock dispatch baseline | Stock gfx1030 = BLAS; LLMM1/wvSplitK gate excludes gfx10 |
 | [gemm-moe/skinny-gemm.md](gemm-moe/skinny-gemm.md) | no MFMA; gemv_f16 decode @ `3b59ee16`; MoE int4 `fdot2` @ `5c3c0c6f`; resident MoE @ `e1315629` | gfx1030 dense decode = gemv; resident MoE opt-in M=1..4; `(1,1)` leftover open |
+| [gemm-moe/w8a8-w8a16-w4a8-gemm.md](gemm-moe/w8a8-w8a16-w4a8-gemm.md) | `sdot4` / `fdot2` | **New @ `e7dce791`**: int8-weight GEMM occupancy (D1–D10, W8A16 small-M, W4A8 v2) [^c-e7dce791] |
 
 ### Attention — [attention/](attention/README.md)
 
@@ -115,6 +121,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | [attention/lightning-indexer.md](attention/lightning-indexer.md) | `fdot2` at `1dc3bac4` (scalar half FMA at `9a344444`) | `rdna/dsv4/indexer_mqa_logits.cu` decode + prefill at `1dc3bac4` |
 | [attention/sage-qk.md](attention/sage-qk.md) | QK `sdot4`, PV `fdot2` | Spec |
 | [attention/kv-int8.md](attention/kv-int8.md) | i8 load + cvt → `fdot2`; `int8_fp16_block` prefill QK and PV `sdot4` @ `32d4cd85` | *Historical:* built, not wired at `1dc3bac4`. Opt-in `int8_fp16_block` since `b473bbad`; PV `sdot4` from `32d4cd85` (#256); prefill unchanged at `315fcb70` (#257)[^t57-tip] |
+| [attention/qsa-prefill-rdna2.md](attention/qsa-prefill-rdna2.md) | `fdot2` | **New @ `e7dce791`**: QSA dense causal + MQA prefill indexer [^c-e7dce791] |
 | [attention/triton-attention-gfx1030.md](attention/triton-attention-gfx1030.md) | stock Triton attention baseline + ISA map | Baseline evidence @ vLLM `49fb2ee`, not tuning. FP16 only |
 
 ### Linear attention — [linear-attn/](linear-attn/README.md)
@@ -124,7 +131,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | [linear-attn/flashkda.md](linear-attn/flashkda.md) | 128×128 `S` → `fdot2` | Later. Not extras; no CUTLASS/SM90 |
 | [linear-attn/causal-conv1d.md](linear-attn/causal-conv1d.md) | scalar fp32 FMA (depthwise FIR) | Live HIP (still default on at `1dc3bac4`). UPDATE wire order fixed at `1dc3bac4` (HIP before Triton) |
 | [linear-attn/gdn-decode.md](linear-attn/gdn-decode.md) | fp32 FMA + shfl K-reduce | Decode HIP Live (`69d2efe`); default on at `1dc3bac4` |
-| [linear-attn/gdn-prefill.md](linear-attn/gdn-prefill.md) | kkt `v_dot2c_f32_f16` (fp16-rounded beta*k); wy/delta_h/o `fdot2` | Prefill HIP **default on** at `30d6e82d` (`VLLM_GDN_HIP_PREFILL` default 1). delta_h `(4, 8)` = 2 WG/CU @ 37120 B LDS; o BV 64. *(`1dc3bac4`: opt-in, all `(2,4)`, o BV 32 — historical)* |
+| [linear-attn/gdn-prefill.md](linear-attn/gdn-prefill.md) | kkt `v_dot2c_f32_f16` (fp16-rounded beta*k); wy/delta_h/o `fdot2` | Prefill HIP **default on** at `30d6e82d` (`VLLM_GDN_HIP_PREFILL` default 1). delta_h `(4, 8)` = 2 WG/CU @ 37120 B LDS; o BV 64. *(`1dc3bac4`: opt-in, all `(2,4)`, o BV 32 — historical)* At `e7dce791`: `delta_h` default variant 6 (`pipe32`) [^c-e7dce791] |
 
 ### AOT glue — [aot-glue/](aot-glue/README.md)
 
@@ -138,6 +145,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | Page | Inner loop | Completeness |
 |---|---|---|
 | [models/qwen4exp-flash-next-hip.md](models/qwen4exp-flash-next-hip.md) | T46 fdot2 glue; T47–T49 HC/QSA/PLE scalar | HC compute-correct @ `8960a3bc`. At `1dc3bac4`: `VLLM_RDNA_FUSED_HC` default **on**; fused HC prefill (`hc_prefill_rdna2.cu`) default mode 2; HC_PREFILL_HIP / QSA / PLE default off |
+| [models/qwen4-35b-a3b-hip.md](models/qwen4-35b-a3b-hip.md) | `fdot2`; PLE no DOT | **New @ `e7dce791`**: Qwen4 vision, PLE, fused norm/RoPE/HC, decode glue deltas [^c-e7dce791] |
 | [models/inkling2-mini-hip.md](models/inkling2-mini-hip.md) | fdot2 (opt-in W4A8 prefill: sdot4); DPP `row_xmask` / `row_share` | Inkling-2-Mini native HIP at `00f106c5`: attention, conv-state ring, glue, linear, ViT, DSpark, NVFP4/MXFP8 MoE decode + 32-row prefill [^c-00f106c5] |
 | [models/dsv4-mhc-hip.md](models/dsv4-mhc-hip.md) | scalar fp32 (no DOT); 16-lane xor-shuffle Sinkhorn | DSv4 mHC pre/post HIP (`rdna/dsv4/mhc.cu`, `ec349e90` + `0f596e6e`, unchanged at `64d59b89`); decode pre GEMM split over 32 blocks; ≤16 tokens fused GEMM, else rocBLAS. Selected after AITER / TileLang for 4 streams fp16/bf16 [^c-0f596e6e] |
 
@@ -170,3 +178,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^f-00f106c5-cmake]: `CMakeLists.txt` @ `00f106c5` L55 (`HIP_SUPPORTED_ARCHS`, identical line at `1e1cac53`), L1620-L1645 (`VLLM_SKINNY_SRC`), L1780-L1831 (gfx1030 list). <https://github.com/opengfx1030/vllm-rdna/blob/00f106c5b035bd6d562267bfee9e4ac020b7055d/CMakeLists.txt#L55>
 [^c-8d141bdc]: opengfx1030/vllm-rdna merge [`8d141bdc`](https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e) (2026-11-27 08:45 Paris), merge of #229; range [`93c59de2...8d141bdc`](https://github.com/opengfx1030/vllm-rdna/compare/93c59de2b50ccea1b26f299e2ac5713861ffb2e3...8d141bdc80b3124315a4a1e52ab4485cb6974f5e) merges #221, #222, #224, #225, #228, #229. HIP changes are in `9a706f6a` + `cda6ef6e` (#221) and `750bbc8e` (#222). Launch bounds, LDS arithmetic and per-line permalinks are on the linked pages.
 [^t57-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042), "[ROCm][FA-RDNA2] Split TUs, KVStorageTraits policy, and frozen RdnaAttnConfig (#257)", committed 2026-12-04 12:39 Europe/Paris (git); `csrc/rocm/fa_rdna2.cu` removed, `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu` and three headers added; range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042). Read 2026-12-04 ~13:05 Paris.
+[^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
