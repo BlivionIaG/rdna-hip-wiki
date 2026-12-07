@@ -30,6 +30,7 @@ Companion briefs (sizes are taken from these; this note does **not** re-derive t
 - `silicon/arch-and-memory/architecture.md` — L0 16 KB/CU, L1 128 KB/SA, L2 4 MB, IC 128 MB 64 B lines, GDDR6 512 GB/s[^rocm-gpu-arch-specs][^kfd-crat]
 - `kernels/w4a16.md` — decode geometry (A in LDS, B streamed, DOT2, no WMMA)
 - `silicon/lds-and-tiles/lds-tiles.md` — LDS banks and GEMM/attention tiles
+- [kernels/quant/u4-dot8-offset.md §4](../../kernels/quant/u4-dot8-offset.md) — (2026-12-07) a ggml-style `nt_int_b2` (two 16-bit `__builtin_nontemporal_load` OR-ed) compiles to a `dwordx4` **without** `slc` on clang 17 and ROCm 7.14; aligned 32-bit nontemporal loads keep it. Grep the ISA for ` slc` before trusting an SLC experiment.
 
 Rule: every concrete number is attributed. If a figure is not in a source that was opened, it is marked **unknown**. Quote only text that was opened. Do **not** invent Infinity Cache TB/s or any cache associativity.
 

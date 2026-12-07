@@ -1,0 +1,11 @@
+void row_dot<0, 0>(bq4 const*, bq8 const*, b VGPR=23 SGPR=15 LDS=0 scratch=0 Occ=16 insts=110 udot8=0 sdot8=0 dot4=8 vmem_loads=5 slc_loads=0 waitcnt=11
+void row_dot<1, 0>(bq4 const*, bq8 const*, b VGPR=30 SGPR=15 LDS=0 scratch=0 Occ=16 insts=124 udot8=12 sdot8=0 dot4=0 vmem_loads=5 slc_loads=0 waitcnt=11
+void row_dot<2, 0>(bq4 const*, bq8 const*, b VGPR=21 SGPR=15 LDS=0 scratch=0 Occ=16 insts=103 udot8=12 sdot8=0 dot4=0 vmem_loads=5 slc_loads=0 waitcnt=10
+void row_dot<3, 0>(bq4 const*, bq8 const*, b VGPR=29 SGPR=15 LDS=0 scratch=0 Occ=16 insts=124 udot8=0 sdot8=12 dot4=0 vmem_loads=5 slc_loads=0 waitcnt=11
+void row_dot<4, 0>(bq4 const*, bq8 const*, b VGPR=33 SGPR=15 LDS=0 scratch=0 Occ=16 insts=157 udot8=0 sdot8=8 dot4=0 vmem_loads=5 slc_loads=0 waitcnt=12
+void row_dot<0, 1>(bq4 const*, bq8 const*, b VGPR=23 SGPR=15 LDS=0 scratch=0 Occ=16 insts=110 udot8=0 sdot8=0 dot4=8 vmem_loads=5 slc_loads=0 waitcnt=11
+void row_dot<1, 1>(bq4 const*, bq8 const*, b VGPR=30 SGPR=15 LDS=0 scratch=0 Occ=16 insts=124 udot8=12 sdot8=0 dot4=0 vmem_loads=5 slc_loads=0 waitcnt=11
+void row_dot<0, 2>(bq4 const*, bq8 const*, b VGPR=23 SGPR=15 LDS=0 scratch=0 Occ=16 insts=110 udot8=0 sdot8=0 dot4=8 vmem_loads=5 slc_loads=1 waitcnt=11
+void row_dot<1, 2>(bq4 const*, bq8 const*, b VGPR=30 SGPR=15 LDS=0 scratch=0 Occ=16 insts=124 udot8=12 sdot8=0 dot4=0 vmem_loads=5 slc_loads=1 waitcnt=11
+void nt_width<0>(unsigned char const*, unsig VGPR=7 SGPR=9 LDS=0 scratch=0 Occ=16 insts=16 udot8=0 sdot8=0 dot4=0 vmem_loads=1 slc_loads=0 waitcnt=2
+void nt_width<1>(unsigned char const*, unsig VGPR=7 SGPR=9 LDS=0 scratch=0 Occ=16 insts=16 udot8=0 sdot8=0 dot4=0 vmem_loads=1 slc_loads=1 waitcnt=2

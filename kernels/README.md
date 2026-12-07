@@ -89,6 +89,7 @@ flowchart TD
 | [quant/mxfp4.md](quant/mxfp4.md) | E2M1 + E8M0 → `fdot2` | Incomplete |
 | [quant/int2.md](quant/int2.md) | i2 unpack → `fdot2` (later `sdot4`) | Spec. Mixed INT2/INT4 MoE = two unpackers, one DOT |
 | [quant/w4a4.md](quant/w4a4.md) | i4×i4 `sdot8` | Explore. After W8A8. Not E2M1 |
+| [quant/u4-dot8-offset.md](quant/u4-dot8-offset.md) | u4 × i8 `udot8` + `Σq` offset | Silicon note: exact Q4 × Q8 via `v_dot8_u32_u4`; balanced signed `sdot8` split is lossy (y ≤ 119) |
 | [quant/sdot4-explore.md](quant/sdot4-explore.md) | when `sdot4` is legal | Explore: W8A8 INT8, Sage QK; W4A8 → [quant/w4a8.md](quant/w4a8.md) Live opt-in |
 | [quant/w8a8-mxfp4.md](quant/w8a8-mxfp4.md) | W8A8 INT8 = `sdot4` | **Spec / not added** |
 | [quant/nvfp4.md](quant/nvfp4.md) | E2M1 + E4M3 mul → `fdot2` | Spec (no RDNA NVFP4 kernel at `1dc3bac4`) |

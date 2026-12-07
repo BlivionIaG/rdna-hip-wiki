@@ -37,7 +37,7 @@ Peak rates and the gfx1030 opcode table live in [valu.md](../arch-and-memory/val
 
 Date: **2026-10-13** Europe/Paris.
 
-Companions: [occupancy-composite.md](occupancy-composite.md), [valu.md](../arch-and-memory/valu.md), [architecture.md](../arch-and-memory/architecture.md) §2.2 (VALU dest latency row), [hip-craft.md](../hip-craft/hip-craft.md) §4.2 / §7.5, [lds-tiles.md](../lds-and-tiles/lds-tiles.md), [trans-occupancy.md](trans-occupancy.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [vgpr-occupancy.md](vgpr-occupancy.md), [icache-occupancy.md](icache-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md), [hazard-occupancy.md](hazard-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md).
+Companions: [occupancy-composite.md](occupancy-composite.md), [valu.md](../arch-and-memory/valu.md), [architecture.md](../arch-and-memory/architecture.md) §2.2 (VALU dest latency row), [hip-craft.md](../hip-craft/hip-craft.md) §4.2 / §7.5, [lds-tiles.md](../lds-and-tiles/lds-tiles.md), [trans-occupancy.md](trans-occupancy.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [vgpr-occupancy.md](vgpr-occupancy.md), [icache-occupancy.md](icache-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md), [hazard-occupancy.md](hazard-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md), [u4-dot8-offset.md](../../kernels/quant/u4-dot8-offset.md) (u4 `udot8` + offset vs `sdot4`: same issue class, toy 21–33 VGPR at 16 waves).
 
 ## Take / Leave
 

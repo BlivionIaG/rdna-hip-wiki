@@ -1,0 +1,6 @@
+exhaustive 16x256 (w,y) pairs: mismatches udot8=0 sdot8_exact=0 sdot8_balanced=120 sdot8_naive_raw_nibble=2040
+balanced digits fail for y in [120,127] (exactly the y>119 range)
+worst block: sw=480 (sw<<7=61440) uh=7200 ul=7200 (uh<<4)+ul=122400  (all << 2^31)
+random 200000 blocks: integer mismatches udot8=0 sdot8_exact=0 sdot8_balanced(on [-119,119] input)=0 sdot8_naive=199677
+Q8_1 blocks (d=amax/127) with some y>119: 61.9%  -> balanced sdot8 needs a requant to d=amax/119
+mean extra |rel err| of the 119-requant vs the 127 path (per block dot, |exact|>1): +0.0674%

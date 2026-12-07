@@ -22,9 +22,9 @@ Rate math that matches GPUOpen RX 6950 XT: 1 DOT/clk/SIMD × 2 SIMD/CU × 32 lan
 | `__builtin_amdgcn_fdot2` | `V_DOT2C_F32_F16` (prefer) / `V_DOT2_F32_F16` | VOP2 / VOP3 | 1 / 2 | 1/SIMD (inferred) | **256** FP16 | f32 | **Live:** W4A16, W8A16, W8A16-FP8, W8A8-FP8, mxfp4, `fa_rdna2` QK. **Live also:** EXL3 `3inst`→`fdot2` (`a2c8d5cf`; GEMMs still no `waves_per_eu`). **Queued:** NVFP4, INT2/W2A16, mixed INT2/INT4 MoE, INT8 KV (after cvt). [^commit-a2c8d5cf] |
 | `__hfma2` / `v_fma_f32` | `V_FMA_F32` / `V_PK_FMA_F16` | VOP3 / VOP3P | 2 | 1/SIMD (typical VALU) | 128 FMA = 256 FLOP if packed | f32 / f16 | **HIP MLA decode, Lightning indexer** (later `fdot2`). ikantkode GEMV is Triton `tl.sum` — do not port. |
 | `__builtin_amdgcn_sdot4` | `V_DOT4C_I32_I8` / `V_DOT4_I32_I8` | VOP2 / VOP3 | 1 / 2 | 1/SIMD (inferred) | **512** IU8 | i32 | **Spec / not extras @ `83de31cf`:** W8A8 INT8, Sage QK, W4A8 (after W→i8 unpack). Live “W8A8” is FP8→`fdot2`. [kernels/quant/w8a8.md](../../kernels/quant/w8a8.md) [^commit-83de31cf] |
-| `__builtin_amdgcn_udot4` | `V_DOT4_U32_U8` | VOP3 | 2 | same class | 512 IU8 | u32 | unused (signed weights) |
+| `__builtin_amdgcn_udot4` | `V_DOT4_U32_U8` | VOP3P | 2 | same class | 512 IU8 | u32 | unused (signed weights) [^llvm-dot7] |
 | `__builtin_amdgcn_sdot8` | `V_DOT8_I32_I4` | VOP3P | 2 | 1/SIMD (inferred) | **1024** IU4 | i32 | **Explore:** W4A4 integer only. Not W4A8. Not E2M1. Order: ConfigA LDS=0 → LDS 64³. |
-| `__builtin_amdgcn_udot8` | `V_DOT8_U32_U4` | VOP3 | 2 | same class | 1024 IU4 | u32 | unused |
+| `__builtin_amdgcn_udot8` | `V_DOT8_U32_U4` | VOP3P | 2 | same class | 1024 IU4 | u32 | unused in extras. Exact u4 × i8 form (planes + `Σq` offset): [u4-dot8-offset.md](../../kernels/quant/u4-dot8-offset.md). Same opcode gfx10–gfx13 [^llvm-dot7] |
 | `__int2half_rn` / `v_cvt_f16_i16` | cvt | VOP1 / VOP3 | 1–2 | **unknown** | — | — | W8A16 unpack |
 | `fp8_e4m3_to_fp16_bits` / `__hip_cvt_fp8_to_halfraw` | **software** | — | — | — | — | — | W8A16-FP8, W8A8-FP8, MLA K_nope. No FP8 unit. |
 | `__bfloat162float` | bit-shift + cvt | — | — | — | — | — | MLA K_rope (slot is bf16). No bf16 DOT. |
@@ -78,3 +78,4 @@ Footnotes:
 [^commit-83de31cf]: opengfx1030/vllm-rdna commit `83de31cf8c55`. https://github.com/opengfx1030/vllm-rdna/commit/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb (exists, verified via GitHub API 2026-10-11)
 [^isa70648]: AMD "RDNA 2" Instruction Set Architecture Reference Guide, doc 70648, 2020-11-30. https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture (checked 2026-10-11)
 [^gpuopen-learn-wmma-on-rdna3]: How to accelerate AI applications on RDNA 3 using WMMA - AMD GPUOpen. https://gpuopen.com/learn/wmma_on_rdna3/ (checked 2026-10-11)
+[^llvm-dot7]: llvm-project `llvm/lib/Target/AMDGPU/VOP3PInstructions.td` @ [`b25fedad233c29869ea37097325fc799a85694e1`](https://github.com/llvm/llvm-project/blob/b25fedad233c29869ea37097325fc799a85694e1/llvm/lib/Target/AMDGPU/VOP3PInstructions.td#L822-L827) L822–L827: `V_DOT4_U32_U8` / `V_DOT8_U32_U4` are `VOP3PInst` under `HasDot7Insts` (gfx1030 has `dot7-insts`); L3478–L3479 real encodings `gfx10_gfx11_gfx12_gfx13<0x17/0x19>`. Encoding column corrected VOP3 → VOP3P on 2026-12-07.
