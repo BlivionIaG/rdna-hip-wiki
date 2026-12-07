@@ -88,9 +88,11 @@ llama.cpp's spill job (`.github/workflows/hip-quality-check.yml` on master, read
 - **HIP binding.** `libhrx/src/binding/hip/amdhip64.map` is a `libamdhip64` symbol version script "generated from TheRock nightly libamdhip64.so exports".[^hrxhip] The binding's device-info code maps `gfx1030` to compute capability 10.3,[^hrxinit] but loading hipcc-built gfx1030 code objects through it is untested here (unsourced as working).
 - **Reference docs.** `docs/reference/amd/gpu/` documents PM4, SDMA, queues and counters with footnotes to driver and kernel sources.[^hrxdocs] Cache-policy and silicon claims from it belong on the [silicon/](../../silicon/) pages, not here.
 
-## rocprofiler-compute counters on gfx1100 (open fix)
+## rocprofiler-compute counters on gfx1100 (fix rejected: no Navi3 plans)
 
 [rocm-systems#16815](https://github.com/ROCm/rocm-systems/pull/16815) (open, filed 2026-11-25) says that during gfx1250 enablement [rocm-systems 9d29a1d](https://github.com/ROCm/rocm-systems/commit/9d29a1da312470ebfb1cc3d862e607d9a1960559) (#9541) dropped entries from Compute Profiler's own counter override, and gfx1100 still lacks the historical set. Because Compute supplies its YAML through `ROCPROFILER_METRICS_PATH`, the installed SDK definitions cannot fill the gap. The PR restores 84 gfx1100 definitions (41 raw selectors, 43 derived metrics/constants).[^sys16815]
+
+Update 2026-12-07: the maintainer closed #16815 unmerged on 2026-12-07 03:05 UTC, after saying on 2026-11-25 that there are no plans to support Navi3 in Compute Profiler. [rocm-systems#17674](https://github.com/ROCm/rocm-systems/issues/17674) keeps the counter report; the restored definitions are on the author's fork (Zhu-Jingwen/rocm-systems), not in any ROCm tree.[^sys17674] So upstream `rocprof-compute` will not get the gfx1100 set back. Use `rocprofv3` counters on gfx1100, or carry the fork's override YAML ourselves if we need Compute's derived metrics.
 
 For us: if `rocprof-compute` on a W7800 or 7900 XTX reports missing counters, this is the first suspect; plain `rocprofv3` counter collection uses the SDK definitions and is the fallback. Whether the 7.14.0 tree predates #9541 was not checked. gfx1030 is not part of the PR.
 
@@ -128,3 +130,4 @@ TheRock main now pins rocm-systems `16ad3db` ([TheRock#9822](https://github.com/
 [^hrx3572]: ROCm/hrx-system#3572, "[Feature]: Any support for gfx1030", open, filed 2026-11-30. https://github.com/ROCm/hrx-system/issues/3572
 [^sys14586]: ROCm/rocm-systems#14586, open, filed 2026-10-29; issue body (7.2.0/7.2.4 table, DEBUG_CLR_GRAPH_PACKET_CAPTURE=0), aboitreaud comment 2026-11-20 03:22 UTC (gfx942 version matrix), eddiefleurent comment 2026-11-29 19:30 UTC (gfx1100, 7.2.0). https://github.com/ROCm/rocm-systems/issues/14586
 [^hrx3610]: ROCm/hrx-system#3610, "[Loom] gfx900 (Vega 10) is enumerated by libamdf with zero queues and refused as a compiler target", open, filed 2026-12-03. https://github.com/ROCm/hrx-system/issues/3610
+[^sys17674]: rocm-systems#17674, open, filed 2026-12-07 (records closed PR #16815, maintainer comment 2026-11-25). https://github.com/ROCm/rocm-systems/issues/17674

@@ -863,3 +863,19 @@ Releases unchanged (therock-10.2, rocm-7.14.0, rocm-7.2.4). No pin change.
 | [llama.cpp#33637](https://github.com/ggml-org/llama.cpp/issues/33637) | Take (runtime) | 2× RX 6900 XT, no P2P: tensor-split allreduce copy path (SDMA + cross-device `hipStreamWaitEvent`) deadlocks in long prefill; kernel/host-flag path (`GGML_CUDA_AR_COPY_THRESHOLD=0`) clean 3/3. Added to runtime/. |
 | [hrx-system#3610](https://github.com/ROCm/hrx-system/issues/3610) | Leave (GFX900_manager FYI) | Loom v0.3.0: gfx900 has no queues in libamdf and `loom-compile` rejects gfx900/gfx9-generic. Added to [tools/](../tools/README.md). |
 | [sglang#48968](https://github.com/sgl-project/sglang/issues/48968) | Leave | `--enable-deterministic-inference` Triton persistent matmul needs 99 KB LDS; RDNA has 64 KB. CUDA-only fixes. Not our engine path. |
+
+## 2026-12-07 ~10:30 — domain pass (TheRock wheel OpenBLAS stalls CPU work; rocprof-compute drops Navi3; VMM hipMemcpy2D; not a dest bump)
+
+Compared with the domain pass of 2026-12-04 ~10:40. Releases unchanged (therock-10.2, rocm-7.14.0, rocm-7.2.4). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [TheRock#10499](https://github.com/ROCm/TheRock/issues/10499) | **Take (libraries)** | Host OpenBLAS in the ROCm torch wheels (pthreads) fights torch's OpenMP pool, so CPU ops run 15-60x slower (torch 2.13.0+rocm7.14.0, same in 2.14.0+rocm10.1.0). Fix PR [#10500](https://github.com/ROCm/TheRock/pull/10500) open. Added to [libraries/](../libraries/README.md). |
+| [rocm-systems#16815](https://github.com/ROCm/rocm-systems/pull/16815) / [#17674](https://github.com/ROCm/rocm-systems/issues/17674) | Take (tools) | gfx1100 counter restore closed unmerged 2026-12-07; no Navi3 plans for Compute Profiler. [tools/](../tools/README.md) updated. |
+| [ROCm/clr#301](https://github.com/ROCm/clr/issues/301) | Watch (runtime) | `hipMemcpy2D` across `hipMemMap` pieces returns InvalidValue on gfx1100, ROCm 10.2; 1D copy works. Added to [runtime/](../runtime/README.md). |
+| [TheRock#10488](https://github.com/ROCm/TheRock/issues/10488) | Watch | `librocm_sysdeps_z.so.1` exports the whole zlib API at default version; system libraries bind `gzgets` to it while `gzopen64` stays on system zlib, so `free(): invalid pointer` (rocHPCG via hwloc). Suspect it for odd zlib crashes in processes that load comgr. |
+| [vllm#72230](https://github.com/vllm-project/vllm/pull/72230) | Watch (fork) | Octave KV: with ROCm 10 (AMD clang 23), RDNA3 `decode_wmma` kernels spill 48-84 B/lane on gfx1100; adds a static no-scratch test from `.kd` `private_segment_fixed_size`. Static no-scratch check is a method worth copying for our HIP kernels. |
+| [AMDResearch/kiwi#4](https://github.com/AMDResearch/kiwi/pull/4) | Watch | In-kernel GPU-to-CPU invocation layer now has RDNA tests: 23/23 on gfx1100 (W7900) and gfx1201. No gfx1030 data. Was gfx9-only in the 2026-11 entry. |
+| [llvm#249544](https://github.com/llvm/llvm-project/pull/249544) | Watch (compiler) | Splits the pre-GFX12 lgkmcnt timeline in SIInsertWaitcnts; upstream PR, open. |
+| [AMDMIGraphX#5656](https://github.com/ROCm/AMDMIGraphX/pull/5656), [FlyDSL#1572](https://github.com/ROCm/FlyDSL/pull/1572), [hrx-system#3633](https://github.com/ROCm/hrx-system/issues/3633) | Leave | conv3x3s2 gated to gfx11/gfx12; FlyDSL `wave_id()` rejected before gfx12 instead of aborting isel; Loom MoE expert streaming feature request. |
+
