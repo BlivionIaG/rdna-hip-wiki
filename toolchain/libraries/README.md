@@ -209,6 +209,14 @@ Two open ComfyUI PRs filed 2026-11-11 say that models whose `supported_inference
 
 For us: the fork's harness puts `$SITE/_rocm_sdk_core/lib/host-math/lib` on `LD_LIBRARY_PATH` (see [runtime/pinned-host-mlock-hwq.md](../runtime/pinned-host-mlock-hwq.md)), so this OpenBLAS is the one that loads. Whether the live `torch 2.12.0+rocm7.14.0` image has the same pthreads build was not checked. This matters for CPU-side work in the same process (CPU MoE offload such as ktransformers, host sampling, tokenizer or pre/post-processing in torch). The issue says `OMP_NUM_THREADS=16` on a 32-thread CPU (OpenBLAS also reads it) made the stall go away. `OPENBLAS_NUM_THREADS=1` is the usual way to keep OpenBLAS off the cores torch uses, but it is untested here. Measure before setting either in a serving image.
 
+### AOTInductor multi-arch packages build Triton kernels at -O0
+
+With `aot_inductor.emit_multi_arch_kernel=True` on ROCm, AOTInductor recompiles each Triton kernel from LLVM IR with `clang` and passes no `-O` flag, so the AMDGPU backend runs at `-O0`. Results are correct, but packages run 1.2x to 15x slower than single-arch packages and often slower than eager. There is no warning ([pytorch#208377](https://github.com/pytorch/pytorch/issues/208377), measured on gfx90a with torch 2.17.0a0+rocm10.3.0a20261203). The cause is in `torch/_inductor/rocm_multiarch_utils.py`, so it is not arch-specific. Fix PR [pytorch#208468](https://github.com/pytorch/pytorch/pull/208468) adds `-O3`; it was open on 2026-12-08. For us: package one AOTI model per arch (gfx1030, gfx1100, gfx900) with the flag off until a torch we ship contains #208468.
+
+### Inductor autotune: duplicate MFMA-only candidates on RDNA
+
+On archs without MFMA (RDNA3/4, gfx906), Inductor's mm and flex autotune lists tried `matrix_instr_nonkdim` 0 and 16, and flex decode also tried `kpack` 1 and 2. Triton ignores these options there, so each pair compiled to identical code (`.text` checked on gfx1100, ROCm 10.1) and was benchmarked twice. [pytorch#208214](https://github.com/pytorch/pytorch/pull/208214) adds `mfma_supported()` (gfx908, gfx90a, gfx942, gfx950). PyTorch lands merges through its bot, so GitHub shows the PR as closed rather than merged; issue [#207411](https://github.com/pytorch/pytorch/issues/207411) closed as completed on 2026-12-08. gfx1030 and gfx900 have no MFMA either, so the same rule applies to them. Older torch spends about twice the needed max-autotune time on RDNA. That costs time, not correctness.
+
 ## Sources
 
 [^tr8729]: TheRock#8729, open, issue body (wheel contents, gfx1030 vs gfx1100). https://github.com/ROCm/TheRock/issues/8729

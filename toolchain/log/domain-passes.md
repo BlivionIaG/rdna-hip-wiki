@@ -2,6 +2,12 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/rocm-systems/pull/17294"
+  - "https://github.com/pytorch/pytorch/issues/208377"
+  - "https://github.com/pytorch/pytorch/pull/208468"
+  - "https://github.com/pytorch/pytorch/pull/208214"
+  - "https://github.com/ROCm/rocm-systems/pull/17419"
+  - "https://github.com/ROCm/rocm-systems/issues/16677"
   - "https://github.com/ROCm/rocm-libraries/pull/15795"
   - "https://github.com/ROCm/TheRock/issues/10527"
   - "https://github.com/ROCm/TheRock/issues/10537"
@@ -902,3 +908,18 @@ Compared with the hourly scan of 2026-12-07 ~16:00. **No dest bump** (live **7.1
 |---|---|---|
 | [rocm-libraries#15795](https://github.com/ROCm/rocm-libraries/pull/15795) | Leave (libraries, gfx1151/gfx1201) | Official rocKE general SDPA backward tuned tables: 27 entries each for gfx1151 and gfx1201 (10 at d=64, 17 at d=128). No kernel or IR change. gfx1030 and gfx1100 are not in the PR. AOT engine shards and the UHD ranker are later. Added to [libraries/](../libraries/README.md). |
 | [TheRock#10527](https://github.com/ROCm/TheRock/issues/10527) | Leave (Windows) | Windows PyTorch nightly wheels fail to link `gloo_hip` after pytorch#207665 switched HIP to `clang-cl`. `/Fo` makes every arch write the same intermediate, so gfx90c bitcode is packaged under every arch label (`invalid cpu '…' for subarch amdgpu9.0c`). Linux dest and release-branch builds (still `clang++`) are unaffected. Workaround PR pytorch#208441; clang fix llvm#215663. |
+
+
+## 2026-12-08 ~10:30 — domain pass (graph-update NULL kernarg fix on develop; AOTI multi-arch -O0; RDNA autotune dedupe; not a dest bump)
+
+Compared with the domain pass of 2026-12-07 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0).
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-systems#17294](https://github.com/ROCm/rocm-systems/pull/17294) / [#10021](https://github.com/ROCm/rocm-systems/issues/10021) | **Take (runtime)** | Merged to develop 2026-12-08 07:11 Europe/Paris; failed graph kernarg allocation now returns an error, not a NULL `movntdq`. #10713 (pool growth) still open. Not in any TheRock release; a 2026-12-04 comment reproduces it on 7.16 libamdhip64 (gfx1201). Updated [runtime/](../runtime/README.md) Graphs. |
+| [pytorch#208377](https://github.com/pytorch/pytorch/issues/208377) | **Take (libraries)** | AOTI `emit_multi_arch_kernel=True` on ROCm builds Triton kernels at -O0 (1.2-15x slower); fix PR [#208468](https://github.com/pytorch/pytorch/pull/208468) open. Package one model per arch. Added to [libraries/](../libraries/README.md). |
+| [pytorch#208214](https://github.com/pytorch/pytorch/pull/208214) / [#207411](https://github.com/pytorch/pytorch/issues/207411) | Take (libraries) | Inductor stops autotuning `matrix_instr_nonkdim`/`kpack` duplicates on non-MFMA archs (identical code on gfx1100). Landed via the merge bot 2026-12-08. Added to [libraries/](../libraries/README.md). |
+| [vllm#72230](https://github.com/vllm-project/vllm/pull/72230) | Watch → closed | Octave KV RDNA decode no-scratch fix and static `.kd` no-scratch test merged 2026-12-08 03:08 Europe/Paris. |
+| [rocm-systems#17419](https://github.com/ROCm/rocm-systems/pull/17419), [#17417](https://github.com/ROCm/rocm-systems/pull/17417), [#17783](https://github.com/ROCm/rocm-systems/pull/17783) | Watch (tools) | rocjitsu: RX 6800 XT `_gfx1030` DOT2 single-rounding model, bit-exact RDNA1/2 arithmetic and RDNA FP-exception reporting; all open. When these merge, rocjitsu becomes a CPU-side bit-exact reference for gfx1030 `v_dot2` kernels. |
+| [rocm-systems#16677](https://github.com/ROCm/rocm-systems/issues/16677) | Leave | A block freed into a `hipMemPoolCreate` pool and kept by the release threshold leaks one signal at exit. The leak is cosmetic. |
+| [TheRock#10500](https://github.com/ROCm/TheRock/pull/10500), [TheRock#10488](https://github.com/ROCm/TheRock/issues/10488), [ROCm/clr#301](https://github.com/ROCm/clr/issues/301), [rocm-systems#15723](https://github.com/ROCm/rocm-systems/pull/15723) | Watch | Still open, no change that affects us. |
