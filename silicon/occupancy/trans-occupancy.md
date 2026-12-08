@@ -29,7 +29,7 @@ Rate / opcode lists already live in [architecture.md](../arch-and-memory/archite
 
 Date: **2026-10-02** Europe/Paris.
 
-Companions: [occupancy-composite.md](occupancy-composite.md), [valu.md](../arch-and-memory/valu.md), [architecture.md](../arch-and-memory/architecture.md) §2.2, [hip-craft.md](../hip-craft/hip-craft.md) §7.5 / `sched_barrier`, [lds-tiles.md](../lds-and-tiles/lds-tiles.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [exec-divergence-occupancy.md](exec-divergence-occupancy.md), [hard-clause-occupancy.md](hard-clause-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md), [fa-occupancy.md](../attention/fa-occupancy.md), [fa-gqa.md](../attention/fa-gqa.md).
+Companions: [occupancy-composite.md](occupancy-composite.md), [valu.md](../arch-and-memory/valu.md), [architecture.md](../arch-and-memory/architecture.md) §2.2, [hip-craft.md](../hip-craft/hip-craft.md) §7.5 / `sched_barrier`, [lds-tiles.md](../lds-and-tiles/lds-tiles.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [exec-divergence-occupancy.md](exec-divergence-occupancy.md), [fdiv-lowering-occupancy.md](fdiv-lowering-occupancy.md) (when `/` and `1/sqrtf` reach `v_rcp` / `v_rsq` at all), [hard-clause-occupancy.md](hard-clause-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md), [fa-occupancy.md](../attention/fa-occupancy.md), [fa-gqa.md](../attention/fa-gqa.md).
 
 ## Take / Leave
 

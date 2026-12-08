@@ -1,0 +1,50 @@
+== hipcc 5.7.1 default: 
+kernel           VGPR SGPR LDS scr Occ insts div_scale div_fmas div_fixup rcp rsq sqrt denorm_mode frexp ldexp cmp_class v_mul v_fma
+k0_div           9    9    0   0   16     28         2        1         1   1   0    0           0     0     0         0     1     5
+k1_fdividef      9    9    0   0   16     28         2        1         1   1   0    0           0     0     0         0     1     5
+k2_rcp_builtin   5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k3_recip         8    9    0   0   16     24         2        1         1   1   0    0           0     0     0         0     1     5
+k4_inv_sqrt      8    9    0   0   16     40         2        1         1   1   0    1           0     0     0         1     3     7
+k5_rsq_builtin   4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k6_epi_div8      51   9    0   0   16    118        16        8         8   8   0    0           0     0     0         0     8    40
+k7_epi_rcp8      16   9    0   0   16     43         2        1         1   1   0    0           0     0     0         0     9     5
+== hipcc 5.7.1 nocr: -fno-hip-fp32-correctly-rounded-divide-sqrt
+kernel           VGPR SGPR LDS scr Occ insts div_scale div_fmas div_fixup rcp rsq sqrt denorm_mode frexp ldexp cmp_class v_mul v_fma
+k0_div           6    9    0   0   16     26         0        0         0   1   0    0           0     4     1         0     1     0
+k1_fdividef      6    9    0   0   16     26         0        0         0   1   0    0           0     4     1         0     1     0
+k2_rcp_builtin   5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k3_recip         4    9    0   0   16     18         0        0         0   1   0    0           0     2     1         0     0     0
+k4_inv_sqrt      4    9    0   0   16     19         0        0         0   1   0    1           0     2     1         0     0     0
+k5_rsq_builtin   4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k6_epi_div8      20   9    0   0   16     67         0        0         0   1   0    0           0    18     8         0     8     0
+k7_epi_rcp8      12   9    0   0   16     37         0        0         0   1   0    0           0     2     1         0     8     0
+== hipcc 5.7.1 nocr_ftz: -fno-hip-fp32-correctly-rounded-divide-sqrt -fgpu-flush-denormals-to-zero
+kernel           VGPR SGPR LDS scr Occ insts div_scale div_fmas div_fixup rcp rsq sqrt denorm_mode frexp ldexp cmp_class v_mul v_fma
+k0_div           5    9    0   0   16     24         0        0         0   1   0    0           0     0     0         0     3     0
+k1_fdividef      5    9    0   0   16     24         0        0         0   1   0    0           0     0     0         0     3     0
+k2_rcp_builtin   5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k3_recip         4    9    0   0   16     14         0        0         0   1   0    0           0     0     0         0     0     0
+k4_inv_sqrt      4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k5_rsq_builtin   4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k6_epi_div8      12   9    0   0   16     44         0        0         0   1   0    0           0     0     0         0    17     0
+k7_epi_rcp8      11   9    0   0   16     33         0        0         0   1   0    0           0     0     0         0     8     0
+== hipcc 5.7.1 ftz: -fgpu-flush-denormals-to-zero
+kernel           VGPR SGPR LDS scr Occ insts div_scale div_fmas div_fixup rcp rsq sqrt denorm_mode frexp ldexp cmp_class v_mul v_fma
+k0_div           9    9    0   0   16     30         2        1         1   1   0    0           2     0     0         0     1     5
+k1_fdividef      9    9    0   0   16     30         2        1         1   1   0    0           2     0     0         0     1     5
+k2_rcp_builtin   5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k3_recip         8    9    0   0   16     26         2        1         1   1   0    0           2     0     0         0     1     5
+k4_inv_sqrt      8    9    0   0   16     41         2        1         1   1   1    0           2     0     0         1     5    10
+k5_rsq_builtin   4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k6_epi_div8      16   14   0   0   16    128        16        8         8   8   0    0          16     0     0         0     8    40
+k7_epi_rcp8      16   9    0   0   16     45         2        1         1   1   0    0           2     0     0         0     9     5
+== hipcc 5.7.1 fastmath: -ffast-math
+kernel           VGPR SGPR LDS scr Occ insts div_scale div_fmas div_fixup rcp rsq sqrt denorm_mode frexp ldexp cmp_class v_mul v_fma
+k0_div           5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k1_fdividef      5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k2_rcp_builtin   5    9    0   0   16     20         0        0         0   1   0    0           0     0     0         0     1     0
+k3_recip         4    9    0   0   16     14         0        0         0   1   0    0           0     0     0         0     0     0
+k4_inv_sqrt      8    9    0   0   16     30         0        0         0   1   0    1           0     0     0         1     2     2
+k5_rsq_builtin   4    9    0   0   16     14         0        0         0   0   1    0           0     0     0         0     0     0
+k6_epi_div8      11   9    0   0   16     33         0        0         0   1   0    0           0     0     0         0     8     0
+k7_epi_rcp8      11   9    0   0   16     33         0        0         0   1   0    0           0     0     0         0     8     0

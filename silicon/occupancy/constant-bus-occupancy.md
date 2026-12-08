@@ -16,7 +16,7 @@ No tok/s. No ms. Do not restate the FA pin.
 
 Date: **2026-11-03** Europe/Paris.
 
-Companions: [sgpr-occupancy.md](sgpr-occupancy.md) (SGPRs are not a limiter on GFX10+), [vgpr-occupancy.md](vgpr-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md) (operand-read cycles, a different effect), [icache-occupancy.md](icache-occupancy.md) (instruction size), [w4a16.md](../../kernels/quant/w4a16.md) (`0x64006400` dequant).
+Companions: [sgpr-occupancy.md](sgpr-occupancy.md) (SGPRs are not a limiter on GFX10+), [vgpr-occupancy.md](vgpr-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md) (operand-read cycles, a different effect), [icache-occupancy.md](icache-occupancy.md) (instruction size), [w4a16.md](../../kernels/quant/w4a16.md) (`0x64006400` dequant), [fdiv-lowering-occupancy.md](fdiv-lowering-occupancy.md) (where the default `/` emits `v_div_fmas`).
 
 ## Take / Leave
 
