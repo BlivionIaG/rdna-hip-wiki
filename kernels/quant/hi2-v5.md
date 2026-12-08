@@ -1,6 +1,6 @@
 ---
 title: "HI2 v5.0 (hi2v5) A8 kernels on gfx1030"
-updated: 2026-12-07
+updated: 2026-12-08
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
   - https://github.com/opengfx1030/vllm-rdna/commit/ef865a0f71d09d531322634aff742692a9848ccd
@@ -9,10 +9,13 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/quantization/hi2_v5_moe.py
   - https://github.com/opengfx1030/vllm-rdna/pull/265
   - https://github.com/opengfx1030/vllm-rdna/pull/268
+  - https://github.com/opengfx1030/vllm-rdna/commit/c534871d9f5023874f28d1007b82b4fbdc04dfba
 ---
 # HI2 v5.0 (`hi2v5`) A8 kernels on gfx1030
 
 HI2 v5.0 is the HadamardINT2 format revision that #265 (`ef865a0f`, 2026-12-05 Paris) brings up for Qwen4-35B-A3B. It adds dense and MoE A8 paths to `csrc/rocm/hi2_rdna2.cu`: FWHT-rotate the activation, quantize it to int8 per token, then run `sdot4` against int8 codebook values.[^h5-ef86] The HI2 v4 history (Inkling-2 / Hy4-flash) stays in [models/inkling2-mini-hip.md](../models/inkling2-mini-hip.md). #268 (`b31f9a6e`, `gauss_lm_i8` codebook) touches only `hi2_v5_utils.py` and a test, so it adds no device code.[^h5-b31f] Back to [quant formats](README.md).
+
+**Successor:** HI2 v6.0 (`u24_trellis`, #270 @ `c534871d`) is on [hi2-v6.md](hi2-v6.md). It is a separate file (`hi2_v6_rdna2.cu`), chosen only for `format_version == "6.0"` checkpoints. v5 checkpoints still route here, and v6 reuses this page's `hi2v5_transform_i8` kernel and the v4 MoE transforms unchanged.[^h5-c53]
 
 **State at `e7dce791`:** `hi2_rdna2.cu` has no device change after `ef865a0f`.[^h5-tip] Occupancy rule and harness: as in [gemm-moe/w8a8-w8a16-w4a8-gemm.md](../gemm-moe/w8a8-w8a16-w4a8-gemm.md) (box clang 17, WG/WGP arithmetic: 64 wave slots and 128 KiB LDS per WGP).[^h5-box]
 
@@ -57,3 +60,4 @@ These run only under the HI2 v5 quant method (Qwen4-35B-A3B checkpoints). Nothin
 [^h5-pr265]: PR #265 body, <https://github.com/opengfx1030/vllm-rdna/pull/265> (read 2026-12-07 via `gh pr view`), ISA table: transform "`64..85` VGPR / `28..36` SGPR / `0..32` B LDS / `0` / `0`"; decode/prefill "`23..109` VGPR"; direct split-K "`67` VGPR / `53` SGPR / `32..2048` B LDS"; "`llvm-readobj --notes` on unbundled `gfx1030` fatbin".
 [^h5-fused]: [vllm/model_executor/layers/quantization/hi2_v5_moe.py:359-360](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/quantization/hi2_v5_moe.py#L359-L360) @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`.
 [^h5-thr]: [vllm/model_executor/layers/quantization/hi2_v5_moe.py:52-65](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/quantization/hi2_v5_moe.py#L52-L65) @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`.
+[^h5-c53]: opengfx1030/vllm-rdna `rdna_extras` head [`c534871d9f5023874f28d1007b82b4fbdc04dfba`](https://github.com/opengfx1030/vllm-rdna/commit/c534871d9f5023874f28d1007b82b4fbdc04dfba) (#270), committed 2026-12-08 13:49 Europe/Paris. `git diff e7dce791392f0280da06e3c1f9bb46c7ea4b84f5 c534871d9f5023874f28d1007b82b4fbdc04dfba -- csrc/rocm/hi2_rdna2.cu` is empty, so the counts on this page still hold at `c534871d`. Routing: `hi2.py` L554–L557 at `c534871d`.
