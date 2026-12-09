@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-07
+updated: 2026-12-09
 sources:
+  - "https://github.com/ggml-org/llama.cpp/issues/34186"
+  - "https://github.com/ggml-org/llama.cpp/issues/34167"
   - "https://github.com/ROCm/TheRock/issues/10537"
   - "https://github.com/llvm/llvm-project/issues/248118"
   - "https://github.com/iree-org/iree/issues/25375"
@@ -255,6 +257,15 @@ The generated code restores `EXEC` immediately after the three atomics (no `s_wa
 
 Leave for dest: this is gfx1201-only in the report, on ROCm 10.2, and not reproduced on gfx1101. If we emit no-return `global_atomic_add_f32` on gfx12, wait with `s_wait_storecnt` after the atomics until the compiler does. Untested on gfx1030 and on 7.14.0 (unsourced).
 
+## Gotcha — llama.cpp RDNA3 MMA flash attention breaks on the ROCm 7.2 compiler (clang 22)
+
+Two llama.cpp reports from 2026-12-09 put the gfx11 MMA flash-attention path on the ROCm 7.2 compiler (AMD clang 22). Release builds that use AMD clang 23 do not have either problem.
+
+- **Wrong values.** [llama.cpp#34186](https://github.com/ggml-org/llama.cpp/issues/34186) (open, filed 2026-12-09 10:08 Europe/Paris) reports that with head size 256 and GQA 8 (Qwen4-35B-A3B full-attention layers: 16 Q heads on 2 KV heads), the HIP FA kernel returns NaN, -inf or wrong values from 8 query rows on. It was built for gfx1102 (RX 7600 XT) with Fedora's ROCm 7.2.1 `clang version 22.0.0.rocm`. In `test-backend-ops`, 10 of 26 new head-256 cases pass, and which ones fail varies between runs. The b13056 release build (AMD clang 23.0.0git) gives correct output. Capping `ncols2` at 4 for head size 256 on RDNA3 makes all 26 pass. The reporter cannot tell a clang 22 miscompile from kernel UB that clang 23 tolerates, and says it may be a race. The existing `test-backend-ops` cases do not cover this shape.[^lcpp34186]
+- **Compile failure.** [llama.cpp#34167](https://github.com/ggml-org/llama.cpp/issues/34167) (open, filed 2026-12-09 05:02 Europe/Paris) reports that since #32930 (MMA FA kernel for maskless attention on RDNA), `-DAMDGPU_TARGETS=gfx1100` with ROCm 7.2.0 (AMD clang 22.0.0git) fails on the `ncols1_32/64-ncols2_1` f16 instances with `Illegal instruction detected: Operand has incorrect register class` (`V_CMP_NE_U32_e32 0, $src_private_base`). Reverting 30b90018 or `-DGGML_CUDA_FA=OFF` works around it.[^lcpp34167]
+
+For us: both are gfx11 (gfx1100/gfx1102) reports, and gfx1030 has no WMMA, so it does not take this path. They are another case of a clang 22 vs clang 23 split, like the `amdgpu_waves_per_eu` gotcha above. Do not build gfx1100 llama.cpp (or any HIP FA kernel derived from it) with a ROCm 7.2 / clang 22 toolchain. Use the 7.14 toolchain we ship; 7.14.1 reports AMD clang 23.0.0git (see the waves-per-EU gotcha). The clang major of 7.14.0 was not rechecked in this pass. Head-256 GQA-8 is the Qwen4 full-attention shape, so add the reporter's `test-backend-ops` cases (or the same shape in our own FA parity test) before trusting a W7800/7900 XTX build.
+
 ## `-O0` integer divide, and wave64
 
 [TheRock#7751](https://github.com/ROCm/TheRock/issues/7751) is **closed**. The issue body reports that ROCm 7.2.4 and 7.14 miscompile i32 `udiv` / `urem` at `-O0` on gfx1034 (float reciprocal instead of the integer path). The same kernels were correct at `-O1`/`-O2`/`-O3`, and correct at `-O0` on ROCm 6.4.3. `schung-amd` commented that they reproduced it on gfx1100, and later that it should be fixed in current nightlies via llvm-project#201186 and llvm-project#202753.[^tr7751] Live extras stay `-O3` on 7.14.0.
@@ -313,3 +324,5 @@ Leave for dest: this is gfx1201-only in the report, on ROCm 10.2, and not reprod
 [^hrx3582]: ROCm/hrx-system#3582, open, issue body read 2026-12-02 (no comments). https://github.com/ROCm/hrx-system/issues/3582
 
 [^rock10537]: ROCm/TheRock#10537, open, filed 2026-12-07 14:41 UTC, no comments yet; issue body (RX 9070 XT gfx1201, ROCm 10.2, AMD clang 24.0.0git; RX 7800 XT 0/1512; workaround `s_wait_storecnt 0x0` or CAS; GROMACS https://gitlab.com/gromacs/gromacs/-/issues/5853). https://github.com/ROCm/TheRock/issues/10537
+[^lcpp34186]: ggml-org/llama.cpp#34186, open, filed 2026-12-09 09:08 UTC by sigmaSd, no comments when read; issue body (master 79fb30779, gfx1102 RX 7600 XT, Fedora ROCm 7.2.1 clang 22, 10/26 pass, b13056 AMD clang 23 correct, ncols2_max=4 workaround). https://github.com/ggml-org/llama.cpp/issues/34186
+[^lcpp34167]: ggml-org/llama.cpp#34167, open, filed 2026-12-09 04:02 UTC, no comments when read; issue body (v1.1.1 1579b025, first bad 30b90018 / #32930, ROCm 7.2.0 AMD clang 22.0.0git roc-7.2.0 26014, gfx1100). https://github.com/ggml-org/llama.cpp/issues/34167

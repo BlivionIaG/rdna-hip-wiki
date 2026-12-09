@@ -1,7 +1,8 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-07
+updated: 2026-12-09
 sources:
+  - "https://github.com/ROCm/TheRock/issues/10576"
   - "https://github.com/pytorch/pytorch/issues/207633"
   - https://github.com/pytorch/pytorch/issues/204212
   - https://github.com/ROCm/TheRock/issues/8744
@@ -313,6 +314,8 @@ A box with a gfx1030 and a gfx1100 in one process has three open runtime, librar
 
 - **vLLM arch detection.** [vllm#69740](https://github.com/vllm-project/vllm/issues/69740) (open, filed 2026-11-24) reports that vLLM 0.34.0 `vllm/platforms/rocm.py::_query_gcn_arch_from_amdsmi()` reads `amdsmi_get_processor_handles()[0]`, and amdsmi lists every GPU on the host regardless of `ROCR_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`. On a host with a gfx1100 enumerated before two gfx1201 cards, every one-process-per-GPU instance resolved `_GCN_ARCH = "gfx1100"` and picked the wrong kernels; `_query_total_memory_from_amdsmi` indexes the same unfiltered list, so VRAM size can also come from another card. A contributor branch takes the arch from amdsmi only when all GPUs agree and otherwise from `torch.cuda`; it is untested on mixed hardware so far.[^vllm69740] So the one-process-per-arch rule below is not enough on its own for vLLM: check the arch the process logs, or confirm the fork's `rocm.py` does not use handle `[0]`.
 
+- **Compile-for-first-arch vs device 0.** [TheRock#10576](https://github.com/ROCm/TheRock/issues/10576) (open, filed 2026-12-08 17:08 Europe/Paris) shows the same trap in AMD's own CI. A dual-GPU runner passes an RX 6950 XT (gfx1030) and a Radeon Pro W7800 48GB (gfx1100) into one container, and HIP enumerates the gfx1030 as device 0. The sanity test builds `hip_check` for the first arch that `offload-arch` prints (gfx1100) and launches on the default device, so it fails with `hipErrorInvalidKernelFile` ("Skipping device with no compatible code object"). Both attempts failed, so Linux gfx110X-all got no test coverage in that run. The order of `offload-arch` output and the order of HIP devices are independent, and visibility variables that list both GPUs do not fix it.[^rock10576] For our scripts: never take the build arch from `offload-arch | head -1` on a mixed box. Build for every arch present, or pin the device with `HIP_VISIBLE_DEVICES` and check `hipDeviceProp_t.gcnArchName` before launch.
+
 Until both land: build every binary for every arch in the box, and run one process per architecture with `HIP_VISIBLE_DEVICES` or `ROCR_VISIBLE_DEVICES`.
 
 ### `HSA_OVERRIDE_GFX_VERSION` must match every GPU's major version (7.14+)
@@ -448,3 +451,4 @@ Since Linux 6.14 the `dmem` cgroup controller can cap a container's VRAM on amdg
 
 [^q-10538]: ROCm/TheRock#10538, open, filed 2026-12-07 14:44 UTC, no comments yet; issue body (RX 9070 XT gfx1201 vs RX 7800 XT gfx1101, same PC, Ubuntu 26.04, kernel 7.0.0-44, ROCm 10.2, MES 0x97/0x89, raw-HSA table, barrier-gap numbers, HQD pipe layout, link to #9297). Reproducer: https://github.com/bryancantero/gfx1201-gromacs-investigation/tree/main/bench/small-kernels. https://github.com/ROCm/TheRock/issues/10538
 [^q-17696]: ROCm/rocm-systems#17696, open, filed 2026-12-07 14:52 UTC, no comments yet; issue body (HIP 4-stream 11.05 µs → 1.46 µs with GPU_MAX_HW_QUEUES=2, GROMACS 334 → 685 ns/day, gfx1101 default better). https://github.com/ROCm/rocm-systems/issues/17696
+[^rock10576]: ROCm/TheRock#10576, open, filed 2026-12-08 16:08 UTC by HereThereBeDragons, no comments when read; issue body (run 47962620486 attempts 1-2, runner linux-shark39-dual-gpu-ro-gfx1030_gfx1100, ROCR_VISIBLE_DEVICES=1,0 / HIP_VISIBLE_DEVICES=0,1, rocminfo order, hip_fatbin.cpp:779 log, history #6466/#6249). https://github.com/ROCm/TheRock/issues/10576

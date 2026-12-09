@@ -2,6 +2,11 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ggml-org/llama.cpp/issues/34186"
+  - "https://github.com/ggml-org/llama.cpp/issues/34167"
+  - "https://github.com/ROCm/TheRock/issues/10576"
+  - "https://github.com/ROCm/rocm-systems/pull/17880"
+  - "https://github.com/AgentAtelier/goss-rdna2"
   - "https://github.com/ROCm/rocm-systems/pull/17294"
   - "https://github.com/pytorch/pytorch/issues/208377"
   - "https://github.com/pytorch/pytorch/pull/208468"
@@ -923,3 +928,22 @@ Compared with the domain pass of 2026-12-07 ~10:30. **No dest bump** (live **7.1
 | [rocm-systems#17419](https://github.com/ROCm/rocm-systems/pull/17419), [#17417](https://github.com/ROCm/rocm-systems/pull/17417), [#17783](https://github.com/ROCm/rocm-systems/pull/17783) | Watch (tools) | rocjitsu: RX 6800 XT `_gfx1030` DOT2 single-rounding model, bit-exact RDNA1/2 arithmetic and RDNA FP-exception reporting; all open. When these merge, rocjitsu becomes a CPU-side bit-exact reference for gfx1030 `v_dot2` kernels. |
 | [rocm-systems#16677](https://github.com/ROCm/rocm-systems/issues/16677) | Leave | A block freed into a `hipMemPoolCreate` pool and kept by the release threshold leaks one signal at exit. The leak is cosmetic. |
 | [TheRock#10500](https://github.com/ROCm/TheRock/pull/10500), [TheRock#10488](https://github.com/ROCm/TheRock/issues/10488), [ROCm/clr#301](https://github.com/ROCm/clr/issues/301), [rocm-systems#15723](https://github.com/ROCm/rocm-systems/pull/15723) | Watch | Still open, no change that affects us. |
+
+## 2026-12-09 ~10:30 — domain pass (llama.cpp RDNA3 FA on clang 22; mixed gfx1030+gfx1100 device-0 trap; rocprof-compute gfx110x PR; Goss gfx1030 engine; not a dest bump)
+
+Compared with the domain pass of 2026-12-08 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [llama.cpp#34186](https://github.com/ggml-org/llama.cpp/issues/34186) / [#34167](https://github.com/ggml-org/llama.cpp/issues/34167) | **Take (compiler)** | RDNA3 MMA FA on the ROCm 7.2 compiler (clang 22): head-256 GQA-8 (the Qwen4 full-attention shape) gives NaN/wrong values on gfx1102, and AMD clang 23 builds are correct. `ncols2` ≤ 4 works around it. Separately, the gfx1100 `ncols2_1` instances fail to compile (`$src_private_base` register class) since #32930. gfx1030 has no WMMA. New [compiler/](../compiler/README.md) gotcha. |
+| [TheRock#10576](https://github.com/ROCm/TheRock/issues/10576) | Take (runtime) | AMD CI box with an RX 6950 XT (gfx1030) and a W7800 (gfx1100) in one container: HIP device 0 is the gfx1030, `hip_check` is built for the first `offload-arch` line (gfx1100), so `hipErrorInvalidKernelFile`. Same trap for our mixed boxes. Added to [runtime/](../runtime/README.md) Mixed-architecture hosts. |
+| [rocm-systems#17880](https://github.com/ROCm/rocm-systems/pull/17880) | Watch (tools) | Fork PR (JIRA AIPROFCOMP-1107) adds gfx1100/1101/1102 metrics and Memory Chart to `rocprof-compute`, validated on gfx1101 with TheRock 10.4. Open. May reverse the 2026-11-25 "no Navi3 plans" answer. [tools/](../tools/README.md) updated. |
+| [AgentAtelier/goss-rdna2](https://github.com/AgentAtelier/goss-rdna2) | Watch (tools) | New MIT C++/HIP engine for one RX 6800 (gfx1030), created 2026-12-08: sdot4/v_dot8/fdot2 kernels, GPTQ W4, paged Q8 KV, DFlash2 speculation. Claims 185/185 kernels with zero scratch and zero spills (static HSACO gate) and splits TUs into CU mode vs WGP mode. Reference only. Added to [tools/](../tools/README.md). |
+| [llama.cpp#34153](https://github.com/ggml-org/llama.cpp/pull/34153) | Watch | Vulkan scalar FA tuned for discrete RDNA without coopmat (Wave32, Q in registers): 1.76-2.20x FA and +12-19% pp4096/pp8192, tested on an RX 6800 XT (gfx1030, RADV). Open. A gfx1030 Vulkan fallback, not our HIP path. |
+| [llama.cpp#34142](https://github.com/ggml-org/llama.cpp/issues/34142) | Watch (GFX900_manager FYI) | Vulkan integer-dot path silently halves IQ4_XS `MUL_MAT_ID` output on gfx906 (MI50, RADV); `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1` fixes it. gfx906, not gfx900; relevant if the Vega lane uses Vulkan. |
+| [rocm-libraries#17412](https://github.com/ROCm/rocm-libraries/issues/17412) / [#17415](https://github.com/ROCm/rocm-libraries/pull/17415), [#17414](https://github.com/ROCm/rocm-libraries/pull/17414) | Watch (libraries) | TensileLite gfx11: wrong results with tile-major LDS, element type smaller than 4 bytes, and VectorWidth > 1 (missing `v_perm_b32` reorder). The issue says no shipped gfx11 logic file uses this combination, so it matters only when we tune our own gfx1100 hipBLASLt kernels. Fix PR open; VW=6 / b96 stores PR open. |
+| [vllm#72743](https://github.com/vllm-project/vllm/pull/72743) | Watch (fork) | Widens `n_base` to int64 in `csrc/rocm/moe_q4_wmma_rdna3.cu` (int32 overflow in large MoE). Open. Check if the fork carries this kernel. |
+| [AMDResearch/kiwi#4](https://github.com/AMDResearch/kiwi/pull/4) | Watch → merged | MPMC H2D queue and GFX11 delayed-chunk fixes merged 2026-12-09 07:03 Europe/Paris. Still no gfx1030 data. |
+| [TheRock#10557](https://github.com/ROCm/TheRock/issues/10557) | Leave (note) | `rocm[device]==10.2.0` sdist installs `rocm-sdk-device-gfx1010` when `offload-arch` is missing (GPU-less builds). Workaround: `ROCM_SDK_TARGET_FAMILY` plus `--no-cache-dir`. Our images pin 7.14, but this matters for any GPU-less 10.x image build. |
+| [triton#13174](https://github.com/triton-lang/triton/pull/13174) | Leave | AMD buffer-op i64 offset overflow guard; arch-generic, Triton > 3.8 line. |
+| [TheRock#10500](https://github.com/ROCm/TheRock/pull/10500), [rocm-systems#17419](https://github.com/ROCm/rocm-systems/pull/17419), [#17417](https://github.com/ROCm/rocm-systems/pull/17417), [#17783](https://github.com/ROCm/rocm-systems/pull/17783), [pytorch#208468](https://github.com/pytorch/pytorch/pull/208468), [ROCm/clr#301](https://github.com/ROCm/clr/issues/301), [rocm-systems#10713](https://github.com/ROCm/rocm-systems/issues/10713) | Watch | Still open, no change that affects us. |
