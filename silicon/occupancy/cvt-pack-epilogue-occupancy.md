@@ -17,7 +17,7 @@ Does **not** change extras HIP or any UNC card. This run did not audit which ext
 
 Date: **2026-12-09** Europe/Paris.
 
-Companions: [fdiv-lowering-occupancy.md](fdiv-lowering-occupancy.md), [ieee-mode-occupancy.md](ieee-mode-occupancy.md) (same `-mno-amdgpu-ieee` flag, here it changed nothing), [dot-issue-occupancy.md](dot-issue-occupancy.md), [vgpr-occupancy.md](vgpr-occupancy.md), [../../kernels/quant/w8a8.md](../../kernels/quant/w8a8.md) (int8 activation quant).
+Companions: [fdiv-lowering-occupancy.md](fdiv-lowering-occupancy.md), `ieee-mode-occupancy.md` on branch `idle/ieee-mode-occupancy-2026-11-12` (same `-mno-amdgpu-ieee` flag; here it changed nothing), [dot-issue-occupancy.md](dot-issue-occupancy.md), [vgpr-occupancy.md](vgpr-occupancy.md), [../../kernels/quant/w8a8.md](../../kernels/quant/w8a8.md) (int8 activation quant).
 
 ## 1. Who decides the lowering
 
