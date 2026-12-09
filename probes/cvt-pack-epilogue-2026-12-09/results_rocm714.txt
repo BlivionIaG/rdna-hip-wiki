@@ -1,0 +1,55 @@
+== ROCm 7.14 default: 
+kernel           VGPR SGPR Occ insts cvt_f16_f32 pkrtz pack_b32 sdwa med3 max_f32 min_f32 rndne cvt_i32 perm lshl_or and bfe cndmask vmem_ld vmem_st
+k0_cast_rn       4    9    16     17           2     0        1    0    0       0       0     0       0    0       3   0   0       0       1       1
+k1_pkrtz         4    9    16     15           0     1        0    0    0       0       0     0       0    0       3   0   0       0       1       1
+k2_kv8_rn        14   9    16     28           0     0        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k3_kv8_rtz       12   9    16     32           0     4        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k4_i8_minmax     7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k5_i8_med3       7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k6_i8_intclamp   7    9    16     38           0     0        0    0    4       0       0     4       4    1       6   2   0       0       1       1
+k7_bf16_rne      6    9    16     20           0     0        0    0    0       0       0     0       0    0       4   0   2       0       1       1
+k8_bf16_trunc    4    9    16     16           0     0        0    0    0       0       0     0       0    0       4   0   0       0       1       1
+== ROCm 7.14 fastmath: -ffast-math
+kernel           VGPR SGPR Occ insts cvt_f16_f32 pkrtz pack_b32 sdwa med3 max_f32 min_f32 rndne cvt_i32 perm lshl_or and bfe cndmask vmem_ld vmem_st
+k0_cast_rn       4    9    16     17           2     0        1    0    0       0       0     0       0    0       3   0   0       0       1       1
+k1_pkrtz         4    9    16     15           0     1        0    0    0       0       0     0       0    0       3   0   0       0       1       1
+k2_kv8_rn        14   9    16     28           0     0        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k3_kv8_rtz       12   9    16     32           0     4        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k4_i8_minmax     7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k5_i8_med3       7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k6_i8_intclamp   7    9    16     38           0     0        0    0    4       0       0     4       4    1       6   2   0       0       1       1
+k7_bf16_rne      6    9    16     20           0     0        0    0    0       0       0     0       0    0       4   0   2       0       1       1
+k8_bf16_trunc    4    9    16     16           0     0        0    0    0       0       0     0       0    0       4   0   0       0       1       1
+== ROCm 7.14 noieee: -mno-amdgpu-ieee -fno-honor-nans
+kernel           VGPR SGPR Occ insts cvt_f16_f32 pkrtz pack_b32 sdwa med3 max_f32 min_f32 rndne cvt_i32 perm lshl_or and bfe cndmask vmem_ld vmem_st
+k0_cast_rn       4    9    16     17           2     0        1    0    0       0       0     0       0    0       3   0   0       0       1       1
+k1_pkrtz         4    9    16     15           0     1        0    0    0       0       0     0       0    0       3   0   0       0       1       1
+k2_kv8_rn        14   9    16     28           0     0        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k3_kv8_rtz       12   9    16     32           0     4        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k4_i8_minmax     7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k5_i8_med3       7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k6_i8_intclamp   7    9    16     38           0     0        0    0    4       0       0     4       4    1       6   2   0       0       1       1
+k7_bf16_rne      6    9    16     20           0     0        0    0    0       0       0     0       0    0       4   0   2       0       1       1
+k8_bf16_trunc    4    9    16     16           0     0        0    0    0       0       0     0       0    0       4   0   0       0       1       1
+== ROCm 7.14 nocontract: -ffp-contract=off
+kernel           VGPR SGPR Occ insts cvt_f16_f32 pkrtz pack_b32 sdwa med3 max_f32 min_f32 rndne cvt_i32 perm lshl_or and bfe cndmask vmem_ld vmem_st
+k0_cast_rn       4    9    16     17           2     0        1    0    0       0       0     0       0    0       3   0   0       0       1       1
+k1_pkrtz         4    9    16     15           0     1        0    0    0       0       0     0       0    0       3   0   0       0       1       1
+k2_kv8_rn        14   9    16     28           0     0        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k3_kv8_rtz       12   9    16     32           0     4        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k4_i8_minmax     7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k5_i8_med3       7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k6_i8_intclamp   7    9    16     38           0     0        0    0    4       0       0     4       4    1       6   2   0       0       1       1
+k7_bf16_rne      6    9    16     20           0     0        0    0    0       0       0     0       0    0       4   0   2       0       1       1
+k8_bf16_trunc    4    9    16     16           0     0        0    0    0       0       0     0       0    0       4   0   0       0       1       1
+== ROCm 7.14 ftz: -fgpu-flush-denormals-to-zero
+kernel           VGPR SGPR Occ insts cvt_f16_f32 pkrtz pack_b32 sdwa med3 max_f32 min_f32 rndne cvt_i32 perm lshl_or and bfe cndmask vmem_ld vmem_st
+k0_cast_rn       4    9    16     17           2     0        1    0    0       0       0     0       0    0       3   0   0       0       1       1
+k1_pkrtz         4    9    16     15           0     1        0    0    0       0       0     0       0    0       3   0   0       0       1       1
+k2_kv8_rn        14   9    16     28           0     0        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k3_kv8_rtz       12   9    16     32           0     4        0    0    0       0       0     0       0    0       4   0   0       0       2       1
+k4_i8_minmax     7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k5_i8_med3       7    9    16     37           0     0        0    1    4       0       0     4       4    1       5   2   0       0       1       1
+k6_i8_intclamp   7    9    16     38           0     0        0    0    4       0       0     4       4    1       6   2   0       0       1       1
+k7_bf16_rne      6    9    16     20           0     0        0    0    0       0       0     0       0    0       4   0   2       0       1       1
+k8_bf16_trunc    4    9    16     16           0     0        0    0    0       0       0     0       0    0       4   0   0       0       1       1
