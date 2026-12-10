@@ -2,6 +2,12 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ggml-org/llama.cpp/pull/34209"
+  - "https://github.com/ggml-org/llama.cpp/pull/34217"
+  - "https://github.com/ROCm/hrx-system/issues/3695"
+  - "https://github.com/ROCm/rocm-docs/issues/113"
+  - "https://github.com/ROCm/rocm-systems/pull/18020"
+  - "https://github.com/ggml-org/llama.cpp/pull/33646"
   - "https://github.com/ggml-org/llama.cpp/issues/34186"
   - "https://github.com/ggml-org/llama.cpp/issues/34167"
   - "https://github.com/ROCm/TheRock/issues/10576"
@@ -947,3 +953,19 @@ Compared with the domain pass of 2026-12-08 ~10:30. **No dest bump** (live **7.1
 | [TheRock#10557](https://github.com/ROCm/TheRock/issues/10557) | Leave (note) | `rocm[device]==10.2.0` sdist installs `rocm-sdk-device-gfx1010` when `offload-arch` is missing (GPU-less builds). Workaround: `ROCM_SDK_TARGET_FAMILY` plus `--no-cache-dir`. Our images pin 7.14, but this matters for any GPU-less 10.x image build. |
 | [triton#13174](https://github.com/triton-lang/triton/pull/13174) | Leave | AMD buffer-op i64 offset overflow guard; arch-generic, Triton > 3.8 line. |
 | [TheRock#10500](https://github.com/ROCm/TheRock/pull/10500), [rocm-systems#17419](https://github.com/ROCm/rocm-systems/pull/17419), [#17417](https://github.com/ROCm/rocm-systems/pull/17417), [#17783](https://github.com/ROCm/rocm-systems/pull/17783), [pytorch#208468](https://github.com/pytorch/pytorch/pull/208468), [ROCm/clr#301](https://github.com/ROCm/clr/issues/301), [rocm-systems#10713](https://github.com/ROCm/rocm-systems/issues/10713) | Watch | Still open, no change that affects us. |
+
+## 2026-12-10 ~10:30 — domain pass (llama.cpp RDNA2 MMQ crossover; second >8-queue idle-spin report on gfx1100 via HRX; WGP docs fixed; not a dest bump)
+
+Compared with the domain pass of 2026-12-09 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [llama.cpp#34209](https://github.com/ggml-org/llama.cpp/pull/34209) | **Take (libraries)** | Merged. RDNA2 Q4_K/Q5_K switch from MMVQ to MMQ at 7 columns: +13-64% aggregate decode at 8 sequences on an RX 6600M. Batch 1-6 unchanged. Not tested on 72-CU parts. New section in [libraries/](../libraries/README.md). |
+| [hrx-system#3695](https://github.com/ROCm/hrx-system/issues/3695) | **Take (runtime)** | HRX HIP binding on an RX 7900 XT: 5 baseline KFD queues plus one per prioritized stream, ignores `GPU_MAX_HW_QUEUES`. At 9 compute queues the GPU spins at 100% / about 92 W while idle. This is a second report of the Avalon#67 threshold without clr, so it applies to direct-KFD runtimes (hix2). Added to the gfx1100 idle-power section of [runtime/](../runtime/README.md). |
+| [rocm-docs#113](https://github.com/ROCm/rocm-docs/issues/113) | Take (docs) | Closed 2026-12-09: the HIP 7.17 / ROCm 10.2 docs now say `multiProcessorCount` is the WGP count in WGP mode. The behavior is unchanged. Noted in runtime/. |
+| [llama.cpp#34217](https://github.com/ggml-org/llama.cpp/pull/34217) | Watch | RDNA2 MoE MMVQ half-warp row split for short K (IQ3 at K = 512): 1.28-1.52x on an RX 6800 (gfx1030). Open. |
+| [rocm-systems#18020](https://github.com/ROCm/rocm-systems/pull/18020) | Watch (tools) | rocjitsu: the gfx1030 DOT2 model from #17419 drops the IEEE sign of zero sums. This PR fixes it to match RX 6800 XT captures. Open, along with #17783. |
+| [llama.cpp#33646](https://github.com/ggml-org/llama.cpp/pull/33646) | Watch (GFX900_manager FYI) | Proposed nightly llama.cpp ROCm release builds for gfx900/gfx906/gfx90c. Maintainers are questioning the CI slot. Open. |
+| [AMDResearch/kiwi#4](https://github.com/AMDResearch/kiwi/pull/4) | Closed watch | Merged 2026-12-09 (MPMC H2D slot claiming and the GFX11 delayed-chunk test). |
+
+Still open: TheRock#10500, rocm-systems#10713 and #17880, clr#301, pytorch#208468, vllm#54728 (stale). Skipped: TheRock#10603 (CI-only JIT allocator test link), hip#3909 (Windows gfx1102 Vulkan interop), gfx1150/1151/1201-only tuning PRs.
