@@ -37,6 +37,7 @@ Up: [silicon/](../README.md)
 | [constant-bus-occupancy.md](constant-bus-occupancy.md) | VALU constant bus: gfx1030 reads **2** scalar values per VALU op (SGPR/VCC/EXEC/literal; 1 for 64-bit shifts; implicit VCC counts), **1** literal max, VOP3 literal legal on GFX10 (96-bit); over-limit operands become VGPR copies; inline constants free; not a PIX MaxWaves row |
 | [vmem-addressing-occupancy.md](vmem-addressing-occupancy.md) | VMEM addressing: global SADDR (uniform SGPR base + 32-bit VGPR offset, 1 VGPR per pointer vs 2) needs zext/non-negative i32 index on gfx1030; offsets global/scratch 12-bit signed, flat non-negative, MUBUF 12-bit unsigned; gfx101x flat-offset bugs absent on gfx1030; not a PIX MaxWaves row |
 | [lds-dma-occupancy.md](lds-dma-occupancy.md) | VMEM-to-LDS direct loads: gfx1030 **has** MUBUF/GLOBAL `lds`-bit loads (dword and narrower; LLVM `vmem-to-lds-load-insts` in GFX10, not GFX11/12); drops prefetch destination VGPRs (probe 36→27) at one `M0` write per load; no `dwordx4`; LDS bytes unchanged; ROCm 7.14.0 clang accepts size 4 on gfx1030 (re-probe 2026-11-09); not a PIX MaxWaves row |
+| [exp-log-lowering-occupancy.md](exp-log-lowering-occupancy.md) | FP32 `expf`/`exp2f`/`logf` lowering: only `__expf` / `__builtin_amdgcn_exp2f` / `__builtin_amdgcn_logf` are bare TRANS ops; `expf` = 26-inst accurate path even under FTZ; `exp2f`/`log2f` carry denormal scaling unless FTZ; HIP `__logf` is **not** fast; 16-score softmax row 60 VGPR (`expf`) vs 20–21 (`__expf`/builtin), 35 (`exp2f`); not a PIX MaxWaves row |
 
 ## Sources
 

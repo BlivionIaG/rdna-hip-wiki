@@ -1,0 +1,56 @@
+== ROCm 7.14 default: 
+kernel                 VGPR SGPR LDS scr Occ insts v_exp v_log ldexp cndmask cmp v_mul v_fma(k/mac) v_add/sub v_rcp
+e0_expf                6    9    0   0   16     26     1     0     1       2   2     1            2         2     0
+e1_fast_expf           4    9    0   0   16     15     1     0     0       0   0     1            0         0     0
+e2_exp2f               4    9    0   0   16     19     1     0     1       2   1     0            0         1     0
+e3_amdgcn_exp2         4    9    0   0   16     14     1     0     0       0   0     0            0         0     0
+l0_logf                5    9    0   0   16     25     0     1     1       3   2     1            2         2     0
+l1_fast_logf           5    9    0   0   16     25     0     1     1       3   2     1            2         2     0
+l2_log2f               4    9    0   0   16     19     0     1     1       2   1     0            0         1     0
+l3_amdgcn_log          4    9    0   0   16     14     0     1     0       0   0     0            0         0     0
+s0_expf                60   9    0   0   16    329    16     0    16      47  47    48           32        63     1
+s1_fast_expf           20   9    0   0   16    153    16     0     0      15  15    48            0        31     1
+s2_exp2f_log2e         35   22   0   0   16    219    16     0    16      47  31    33           16        31     1
+s3_amdgcn_exp2_log2e   21   9    0   0   16    138    16     0     0      15  15    33            0        31     1
+== ROCm 7.14 ftz: -fgpu-flush-denormals-to-zero
+kernel                 VGPR SGPR LDS scr Occ insts v_exp v_log ldexp cndmask cmp v_mul v_fma(k/mac) v_add/sub v_rcp
+e0_expf                6    9    0   0   16     26     1     0     1       2   2     1            2         2     0
+e1_fast_expf           4    9    0   0   16     15     1     0     0       0   0     1            0         0     0
+e2_exp2f               4    9    0   0   16     14     1     0     0       0   0     0            0         0     0
+e3_amdgcn_exp2         4    9    0   0   16     14     1     0     0       0   0     0            0         0     0
+l0_logf                5    9    0   0   16     20     0     1     0       1   1     1            2         1     0
+l1_fast_logf           5    9    0   0   16     20     0     1     0       1   1     1            2         1     0
+l2_log2f               4    9    0   0   16     14     0     1     0       0   0     0            0         0     0
+l3_amdgcn_log          4    9    0   0   16     14     0     1     0       0   0     0            0         0     0
+s0_expf                60   9    0   0   16    329    16     0    16      47  47    48           32        63     1
+s1_fast_expf           20   9    0   0   16    153    16     0     0      15  15    48            0        31     1
+s2_exp2f_log2e         21   9    0   0   16    138    16     0     0      15  15    33            0        31     1
+s3_amdgcn_exp2_log2e   21   9    0   0   16    138    16     0     0      15  15    33            0        31     1
+== ROCm 7.14 afn: -fapprox-func
+kernel                 VGPR SGPR LDS scr Occ insts v_exp v_log ldexp cndmask cmp v_mul v_fma(k/mac) v_add/sub v_rcp
+e0_expf                4    9    0   0   16     20     1     0     0       2   1     2            0         1     0
+e1_fast_expf           4    9    0   0   16     15     1     0     0       0   0     1            0         0     0
+e2_exp2f               4    9    0   0   16     19     1     0     1       2   1     0            0         1     0
+e3_amdgcn_exp2         4    9    0   0   16     14     1     0     0       0   0     0            0         0     0
+l0_logf                4    9    0   0   16     19     0     1     1       2   1     0            1         0     0
+l1_fast_logf           4    9    0   0   16     19     0     1     1       2   1     0            1         0     0
+l2_log2f               4    9    0   0   16     19     0     1     1       2   1     0            0         1     0
+l3_amdgcn_log          4    9    0   0   16     14     0     1     0       0   0     0            0         0     0
+s0_expf                34   22   0   0   16    234    16     0     0      47  31    64           16        31     1
+s1_fast_expf           20   9    0   0   16    153    16     0     0      15  15    48            0        31     1
+s2_exp2f_log2e         35   22   0   0   16    219    16     0    16      47  31    33           16        31     1
+s3_amdgcn_exp2_log2e   21   9    0   0   16    138    16     0     0      15  15    33            0        31     1
+== ROCm 7.14 fastmath: -ffast-math
+kernel                 VGPR SGPR LDS scr Occ insts v_exp v_log ldexp cndmask cmp v_mul v_fma(k/mac) v_add/sub v_rcp
+e0_expf                4    9    0   0   16     20     1     0     0       2   1     2            0         1     0
+e1_fast_expf           4    9    0   0   16     15     1     0     0       0   0     1            0         0     0
+e2_exp2f               4    9    0   0   16     19     1     0     1       2   1     0            0         1     0
+e3_amdgcn_exp2         4    9    0   0   16     14     1     0     0       0   0     0            0         0     0
+l0_logf                4    9    0   0   16     19     0     1     1       2   1     0            1         0     0
+l1_fast_logf           4    9    0   0   16     19     0     1     1       2   1     0            1         0     0
+l2_log2f               4    9    0   0   16     19     0     1     1       2   1     0            0         1     0
+l3_amdgcn_log          4    9    0   0   16     14     0     1     0       0   0     0            0         0     0
+s0_expf                34   22   0   0   16    210    16     0     0      32  16    64           16        31     1
+s1_fast_expf           21   9    0   0   16    114    16     0     0       0   0    33            0        31     1
+s2_exp2f_log2e         35   22   0   0   16    195    16     0    16      32  16    33           16        31     1
+s3_amdgcn_exp2_log2e   21   9    0   0   16    114    16     0     0       0   0    33            0        31     1
