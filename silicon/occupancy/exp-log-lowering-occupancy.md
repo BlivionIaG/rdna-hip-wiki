@@ -66,7 +66,7 @@ Read:
 
 | Verdict | What |
 |---|---|
-| **Take (Now)** | For softmax / online-softmax probabilities in new gfx1030 HIP, prescale scores by `scale·log2e` once and call `__builtin_amdgcn_exp2f(s - m)` (or `__expf`). Outputs below 2^-126 become 0 instead of a denormal; for probabilities relative to the running max that is harmless. `v_exp_f32(-inf)` is 0, so the `== -INFINITY ? 0 :` guards remain optional, not required for correctness of the exp itself.[^isel][^probe] |
+| **Take (Now)** | For softmax / online-softmax probabilities in new gfx1030 HIP, prescale scores by `scale·log2e` once and call `__builtin_amdgcn_exp2f(s - m)` (or `__expf`). Outputs below 2^-126 become 0 instead of a denormal; for probabilities relative to the running max that is harmless. Keep the existing `== -INFINITY ? 0 :` guards: they cover a fully masked row where `s - m` is `-inf - (-inf)` = NaN, which no exp spelling fixes (unsourced for `v_exp_f32` special-value behaviour; not probed on silicon).[^isel][^probe] |
 | **Take (Now)** | Natural log in fast paths: `__builtin_amdgcn_logf(x) * 0x1.62e430p-1f`, **not** `__logf` (which is the accurate path in HIP). Keep `logf` where the result is exported (LSE written for a combine kernel or a reference check).[^hdr][^probe] |
 | **Leave (Now)** | No TU-wide `-ffast-math` / `-fapprox-func` / `-fgpu-flush-denormals-to-zero` on extras to "speed up exp". FTZ alone does nothing for `expf`; fast-math changes NaN/inf handling of every compare in the TU (the max scan above). Per-site builtins give the same ISA. |
 | **Leave (Now)** | Do not read CUDA's `__expf` / `__logf` semantics into HIP by symmetry: in HIP `__expf` is fast, `__logf` is not.[^hdr] |
