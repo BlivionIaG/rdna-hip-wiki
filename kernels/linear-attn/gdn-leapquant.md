@@ -16,6 +16,8 @@ sources:
 
 Silicon lock for vLLM-rdna PR #168 (merge `3e2743351c97bd3f4367a23248b0e88495a249dd`, previous watched tip `a63a6b0010fd4e761fb14393e32d3491f4a1460b`). Opt-in LeapQuant INT8 storage for the Gated DeltaNet recurrent state on gfx1030. No tok/s. VGPR / SGPR / occupancy were not dumped: this box has no hipcc / ROCm 7.14 toolchain.[^c-3e274335]
 
+> **Historical @ `3e274335` (marked 2026-12-11).** Everything below is read at `3e274335` and was not re-read at a later tip. Since then: `deb107e1` (2026-11-15) registers the companion page-packing switch `VLLM_RDNA_GDN_LEAPQUANT_PACK` in `vllm/envs.py` (the base `VLLM_RDNA_GDN_LEAPQUANT` switch is not registered there);[^lq-deb107e1] at `e7dce791` (2026-12-07) `leapquant_gdn.py` selects the format with `--replayssm-state-dtype leapquant` and no longer reads `VLLM_RDNA_GDN_LEAPQUANT`;[^lq-e7-flag] and `e7dce791` changes `mono_gdn_rdna2.cu` (+14/−3: `Args` gains `M`, `N`; padded spec-verify tail rows are zeroed), so the `mono_gdn_rdna2.cu` line numbers in the footnotes below are `3e274335` lines only.[^lq-e7-mono] The env-var gate, `envs.py` and line-number claims below are therefore historical.
+
 The default FP32 GDN path in [gdn-decode.md](gdn-decode.md) is unchanged. This page covers only the new storage kernels and the MonoKernel / align-copy hooks that read the same blob.
 
 ## Take / Leave
@@ -117,3 +119,6 @@ The fold itself is a fixed-order reduction plus modified Gram-Schmidt and `power
 [^f-mono-lds]: Dynamic LDS size L625 (`tmax * (2 * kK + kBV) * sizeof(float)`) and static `s_red` / `s_own` L248-L252 @ `3e2743351c97bd3f4367a23248b0e88495a249dd`. https://github.com/opengfx1030/vllm-rdna/blob/3e2743351c97bd3f4367a23248b0e88495a249dd/csrc/rocm/mono_gdn_rdna2.cu#L247-L252
 [^f-mamba]: `v1_mamba_rdna2.cu` LeapQuant copy (`conv_width < 0`) L129-L132 and L222-L258 @ `3e2743351c97bd3f4367a23248b0e88495a249dd`. https://github.com/opengfx1030/vllm-rdna/blob/3e2743351c97bd3f4367a23248b0e88495a249dd/csrc/rocm/v1_mamba_rdna2.cu#L222-L258
 [^isa]: AMD, *"RDNA 2" Instruction Set Architecture Reference Guide* (doc 70648): LDS "128kB memory per workgroup processor split up into 64 banks of dword-wide RAMs"; "a single workgroup may allocate up to 64kB of LDS". <https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture>
+[^lq-deb107e1]: opengfx1030/vllm-rdna commit [`deb107e1`](https://github.com/opengfx1030/vllm-rdna/commit/deb107e1ee9b78f6d5cff2b4df7a3ee9cb2e75de) (2026-11-15 23:05 Paris), "feat(rdna2): register VLLM_RDNA_GDN_LEAPQUANT_PACK in vllm.envs".
+[^lq-e7-flag]: `LEAPQUANT_FLAG = "--replayssm-state-dtype leapquant"` @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5` L83. https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/ops/leapquant_gdn.py#L83
+[^lq-e7-mono]: opengfx1030/vllm-rdna commit [`e7dce791`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) (2026-12-07 02:07 Paris), `csrc/rocm/mono_gdn_rdna2.cu` +14/−3.

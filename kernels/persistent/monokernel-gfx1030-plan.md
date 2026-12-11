@@ -12,13 +12,14 @@ sources:
   - https://github.com/llvm/llvm-project/blob/eb61ef62df4fd5151c4c379302f636ac430bc32d/llvm/lib/Target/AMDGPU/AMDGPU.td
   - https://github.com/llvm/llvm-project/blob/eb61ef62df4fd5151c4c379302f636ac430bc32d/llvm/lib/Target/AMDGPU/Utils/AMDGPUBaseInfo.cpp
   - https://github.com/llvm/llvm-project/blob/eb61ef62df4fd5151c4c379302f636ac430bc32d/llvm/lib/Target/AMDGPU/VOP3PInstructions.td
-  - https://github.com/ROCm/legacy-rocm-build/issues/6698
+  - https://github.com/ROCm/TheRock/issues/9306
   - https://github.com/ROCm/rocm-systems/issues/13234
   - https://github.com/ROCm/llvm-project/blob/amd-staging/amd/device-libs/ockl/src/cg.cl
   - https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_allreduce.cuh
   - https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_allreduce.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu
   - https://github.com/opengfx1030/vllm-rdna/tree/e245a4697a139fe8d3bbec4b9c837c37279674e9/bench_results/2026-09-29_tunableop-rows/curated
+  - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
 ---
 # MonoKernel on gfx1030: silicon plan
 
@@ -82,7 +83,7 @@ Derivation **[unsourced arithmetic]**: waves/SIMD = min(16, ⌊1024/VGPR⌋); a 
 | QKV / in_proj (W4A16) | skinny int4 GEMV, `v_dot2_f32_f16` inner loop[^skinny] | LDS holds x rows (`s[max_lds_len]`)[^skinny-lds] | OK (fdot2) |
 | QKV (W4A8) | `w4a8_sdot4_rdna2.cuh` `sdot4`[^sdot4] | `lds_bytes(k_per_split)`[^sdot4-lds] | OK (sdot4) |
 | GDN recurrent | `gdn_decode_rdna2.cu`, `__launch_bounds__(GDN_THREADS)`[^gdn] | fp32 state | OK |
-| QSA attention (every 4th layer) | `fa_rdna2.cu` split-K decode, 256 threads[^fa] | `extern __shared__` + block tables | OK; QSA indexer `qsa_rdna2.cu` |
+| QSA attention (every 4th layer) | `fa_rdna2.cu` *(now `fa_rdna2_decode.cu`, split at `315fcb70`)*[^t57-tip] split-K decode, 256 threads[^fa] | `extern __shared__` + block tables | OK; QSA indexer `qsa_rdna2.cu` |
 | o_proj | as QKV | — | OK |
 | Router + top-k | scalar fp32 | tiny | OK |
 | Shared expert | `moe_resident_decode.cu` fdot2, 4-way K split[^res] | 2× `[4][32]` fp32 | OK |
@@ -161,7 +162,7 @@ Risks: LDS overflow vs #61325's K2 (68 KB);[^61325] spills (#61325 already spill
 [^61325]: vLLM PR [#61325](https://github.com/vllm-project/vllm/pull/61325) Qwen3.8-Flash-Next mono decode, MI355X TP2 (open).
 [^60731]: vLLM PR [#60731](https://github.com/vllm-project/vllm/pull/60731) DSv4.1 mono on gfx942, "Limits on gfx942".
 [^60397]: vLLM PR [#60397](https://github.com/vllm-project/vllm/pull/60397) DSv4.1 mono decode, MI355X (merged 2026-10-10 01:53 UTC).
-[^6698]: [ROCm/legacy-rocm-build#6698](https://github.com/ROCm/legacy-rocm-build/issues/6698) (open, read 2026-10-13).
+[^6698]: [ROCm/legacy-rocm-build#6698](https://github.com/ROCm/TheRock/issues/9306) (open, read 2026-10-13; moved to TheRock#9306, link updated 2026-10-23).
 [^13234]: [ROCm/rocm-systems#13234](https://github.com/ROCm/rocm-systems/issues/13234) (open, read 2026-10-13).
 [^60889]: vLLM PR [#60889](https://github.com/vllm-project/vllm/pull/60889) GLM-5.2 MonoKernel (open, empty description).
 [^ockl]: ROCm device-libs [ockl/src/cg.cl](https://github.com/ROCm/llvm-project/blob/amd-staging/amd/device-libs/ockl/src/cg.cl) `__ockl_grid_sync` (~L143–154, amd-staging, read 2026-10-13).
@@ -183,3 +184,4 @@ Risks: LDS overflow vs #61325's K2 (68 KB);[^61325] spills (#61325 already spill
 [^moe-a8]: [moe_w4a8_rdna2.cu:130–131, 222–223](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/moe_w4a8_rdna2.cu#L130-L223) @ e245a469.
 [^glue-half]: [rdna_fused_glue.cu:366–373](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu#L366-L373) (`check_weight`: `at::kHalf` or int8+fp16 scale); host entry points [L447–449](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu#L447-L449), [L475–478](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu#L475-L478), [L504–505](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu#L504-L505), [L527–533](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/csrc/rocm/rdna_fused_glue.cu#L527-L533) — all `at::kHalf`; device dots use `__builtin_amdgcn_fdot2` on `half2` @ e245a4697a139fe8d3bbec4b9c837c37279674e9.
 [^tunable-half]: [tunableop_results0.csv](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/bench_results/2026-09-29_tunableop-rows/curated/tunableop_results0.csv) (identical [1](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/bench_results/2026-09-29_tunableop-rows/curated/tunableop_results1.csv)/[2](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/bench_results/2026-09-29_tunableop-rows/curated/tunableop_results2.csv)/[3](https://github.com/opengfx1030/vllm-rdna/blob/e245a4697a139fe8d3bbec4b9c837c37279674e9/bench_results/2026-09-29_tunableop-rows/curated/tunableop_results3.csv)); validators `GCN_ARCH_NAME=gfx1030`, `HIP_VERSION=714`; 4×719 = 2,876 `GemmTunableOp_Half_*` rows, 0 BFloat16, all `Gemm_Rocblas`; shape field `tn_*_*_*` / `nn_*_*_*` includes decode token counts 1–9, 12, 16, 24 @ e245a4697a139fe8d3bbec4b9c837c37279674e9.
+[^t57-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042), "[ROCm][FA-RDNA2] Split TUs, KVStorageTraits policy, and frozen RdnaAttnConfig (#257)", committed 2026-12-04 12:39 Europe/Paris (git); `csrc/rocm/fa_rdna2.cu` removed, `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu` and three headers added; range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042). Read 2026-12-04 ~13:05 Paris.
