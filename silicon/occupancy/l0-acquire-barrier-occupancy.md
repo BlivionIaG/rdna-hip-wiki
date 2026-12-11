@@ -89,6 +89,8 @@ So: **Leave** treating this as a MaxWaves knob; **Take** placing the acquire onc
 
 Dest tip `1c1426d585c9b2653265947734225721cfc7ea6e` (PR #94 MonoKernel merge). `csrc/rocm/mono_k2_rdna2.cu` `grid_barrier`:[^mono-barrier]
 
+*(Historical, read 2026-10-16 at `1c1426d5`. Dest `rdna_extras` has moved since (wiki Live pin `c534871d`), and `mono_k2_rdna2.cu` changed after this read (e.g. `e5e3e972`, `4368ebb5`). This section was not re-read; re-check before you cite it as current.)*
+
 1. `__builtin_amdgcn_fence(__ATOMIC_RELEASE, "agent")` — publish prior phase stores.
 2. Wave 0: agent-scope atomics on `Ctrl::{count` / `Ctrl::{gen`; **relaxed** poll of `gen` with `s_sleep` backoff. Comment: *“an acquire load per poll would invalidate the GL0/GL1 caches of WGs that are still working; the acquire fence after the barrier orders the data.”*
 3. Waves 1–7: optional weight prefetch while waiting (`s_rel`).

@@ -1,6 +1,10 @@
 ---
 title: "Triton JIT graph-breaks → HIP AOT (after RMSNorm)"
 sources:
+  - https://github.com/opengfx1030/vllm-rdna/commit/d77eede82442b355b181bbdef42af5459f0b7c6b
+  - https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/model_executor/layers/layernorm.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/_custom_ops.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/CMakeLists.txt
   - https://github.com/BlivionIaG/vllm/commit/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb
   - https://github.com/BlivionIaG/vllm/commit/8e35767f59830fbe373ea3c8df8d39421716fad7
   - https://github.com/BlivionIaG/vllm/commit/f22a15b64bf4b3525dba8a7fca0379c3513cf5ca
@@ -27,6 +31,7 @@ sources:
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/skinny_gemms.cu
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/ops.h
   - https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/torch_bindings.cpp
+  - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
 ---
 # Triton JIT graph-breaks → HIP AOT (after RMSNorm)
 
@@ -38,7 +43,7 @@ User wants HIP over Triton JIT. Scan is the ROCm **decode/prefill graph**, not e
 
 `feat(rocm): HIP AOT RMSNorm` (`8e35767f`). Upstream `torch.ops._C.rms_norm` on this box was hitting a **per-shape Triton** `layer_norm_fwd_kernel`: warmup misses a scheduler shape → JIT during inference → captured cudagraph points at a dead binary → NaN logits. Eager is fine (JIT sticks).[^c-8e35767f]
 
-Replacement: `csrc/rocm/layernorm.cu` in `_rocm_C`. One CTA/row, `BLOCK_DIM` ∈ {128,256,512,1024} picked by `N`, fp16 in/out, fp32 accum, warp shuffles + tiny LDS cross-warp. Wired in `vllm/_custom_ops.py` and `RMSNorm.forward_rocm`. AOT so the binary is stable across capture/replay.[^f-83de31cf-layernorm-cu][^f-83de31cf--custom-ops-py]
+Replacement: `csrc/rocm/layernorm.cu` in `_rocm_C`. One CTA/row, `BLOCK_DIM` ∈ {128,256,512,1024} picked by `N`, fp16 in/out, fp32 accum, warp shuffles + tiny LDS cross-warp. Wired in `vllm/_custom_ops.py` and `RMSNorm.forward_rocm` (historical, `83de31cf`; `forward_rocm` deleted at `a01f2637`, see below). AOT so the binary is stable across capture/replay.[^f-83de31cf-layernorm-cu][^f-83de31cf--custom-ops-py]
 
 Locks on that kernel:
 
@@ -82,10 +87,16 @@ Order after RMSNorm (commit `8e35767f` text: “3 main Triton JIT culprits”): 
 1. New `csrc/rocm/<op>.cu` — fp16, wave32, no WMMA/MFMA/FP8. Issue the real op (`fdot2` only if both sides half and it is a DOT; conv1d/RoPE/silu are **VALU**, not DOT).[^c-83de31cf]
 2. Append to `VLLM_ROCM_EXT_SRC` (layernorm is unconditional next to EXL3; same is fine).[^c-83de31cf]
 3. `ops.h` + `torch_bindings.cpp` at **global** scope (the `83de31cf` brace lesson). HIP `__shfl_*_sync` mask is **64-bit** (`f22a15b6`).[^c-83de31cf][^c-f22a15b6][^f-83de31cf-ops-h][^f-83de31cf-torch-bindings-cpp]
-4. `_custom_ops.py` / `forward_rocm`: if `_rocm_C` op exists, never enter Triton.[^f-83de31cf--custom-ops-py]
+4. `_custom_ops.py`: if `_rocm_C` op exists, never enter Triton. (The `forward_rocm` override named here at `83de31cf` is gone at `a01f2637`.)[^f-83de31cf--custom-ops-py]
 5. Prove with a PIECEWISE probe that **this** kernel’s JIT no longer fires. Do **not** claim PIECEWISE is fixed.[^c-83de31cf]
 
 LDS: keep the WG under 64 KiB. Occupancy = min(VGPR, LDS, SIMD). Do not pin `(N, 1)`.[^isa]
+
+## RMSNorm wiring at dest `a01f2637` (checked 2026-10-16)
+
+- `RMSNorm.forward_rocm` is deleted; the commit says it had no callers. `RMSNorm` now has only `forward_native`, `forward_cuda` and `forward_xpu`, and `forward_cuda` returns `forward_native`, which calls `ir.ops.rms_norm` / `ir.ops.fused_add_rms_norm`.[^c-d77eede8][^f-a01f-layernorm-py]
+- The AOT kernel is still built and bound: `csrc/rocm/layernorm.cu` is in the unconditional `VLLM_ROCM_EXT_SRC` list, and `_custom_ops.rms_norm` / `fused_add_rms_norm` still call `torch.ops._rocm_C.*` when the op exists.[^f-a01f-cmake][^f-a01f-custom-ops-py]
+- Not verified this pass: whether the `ir.ops.rms_norm` path reaches `_custom_ops.rms_norm` (and so `_rocm_C`) on gfx1030. Re-run the PIECEWISE probe from step 5 before relying on it. (unsourced)
 
 ## Wiki gaps this pass
 
@@ -102,7 +113,7 @@ LDS: keep the WG under 64 KiB. Occupancy = min(VGPR, LDS, SIMD). Do not pin `(N,
 - extras commits: `8e35767f` (HIP AOT RMSNorm), `f22a15b6` (64-bit shfl + global-scope entries), `83de31cf` (namespace braces)
 - extras files: `csrc/rocm/layernorm.cu`, `CMakeLists.txt` gfx1030 `VLLM_ROCM_EXT_SRC` (~1462–1479 at the cited SHA; L1519–L1550 at `1dc3bac4`) + unconditional EXL3/`layernorm.cu` (~1495–1500; L1570–L1575 at `1dc3bac4`), `vllm/_custom_ops.py` `rms_norm` → `_rocm_C` if present, `vllm/model_executor/layers/layernorm.py` `forward_rocm`
 - Triton still on ROCm path @ `83de31cf`: `causal_conv1d.py` L16 `_causal_conv1d_fwd_kernel` + L775 `_update_kernel`; `rotary_embedding/common.py` `ApplyRotaryEmb.forward_hip`; `activation.py` `_swiglustep_and_mul_kernel`; `fused_moe/experts/triton_moe.py`; `third_party/flash_linear_attention/ops/fused_gdn_prefill_post_conv.py`; `v1/attention/ops/triton_*.py`
-- HIP already: `fa_rdna2.cu`, `q_gemm_rdna2*.cu`, `gdn_*_rdna2.cu`, `exl3_dot2_*.cu`
+- HIP already: `fa_rdna2.cu` *(now `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu`, split at `315fcb70`)*[^t57-tip], `q_gemm_rdna2*.cu`, `gdn_*_rdna2.cu`, `exl3_dot2_*.cu`
 - GDN HIP vs Triton: [gdn-decode.md](../linear-attn/gdn-decode.md), [gdn-prefill.md](../linear-attn/gdn-prefill.md)
 
 [^c-83de31cf]: BlivionIaG/vllm commit [`83de31cf`](https://github.com/BlivionIaG/vllm/commit/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb) (2026-09-01) — "fix(rocm/layernorm): close namespace braces before global-scope public entries".
@@ -131,3 +142,8 @@ LDS: keep the WG under 64 KiB. Occupancy = min(VGPR, LDS, SIMD). Do not pin `(N,
 [^f-83de31cf-skinny-gemms-cu]: BlivionIaG/vllm `csrc/rocm/skinny_gemms.cu` @ [`83de31cf`](https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/skinny_gemms.cu).
 [^f-83de31cf-ops-h]: BlivionIaG/vllm `csrc/rocm/ops.h` @ [`83de31cf`](https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/ops.h).
 [^f-83de31cf-torch-bindings-cpp]: BlivionIaG/vllm `csrc/rocm/torch_bindings.cpp` @ [`83de31cf`](https://github.com/BlivionIaG/vllm/blob/83de31cf8c55ac2e63f538c2d08dd8f1668a52bb/csrc/rocm/torch_bindings.cpp).
+[^c-d77eede8]: opengfx1030/vllm-rdna commit `d77eede8` "cleanup(rdna): drop unread MoE scratch and dead AWQ/RMSNorm paths" (PR #105). https://github.com/opengfx1030/vllm-rdna/commit/d77eede82442b355b181bbdef42af5459f0b7c6b
+[^f-a01f-layernorm-py]: `vllm/model_executor/layers/layernorm.py` `RMSNorm` L37-L135 (`forward_native` L75-L96, `forward_cuda` L98-L115, no `forward_rocm`), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/model_executor/layers/layernorm.py#L37-L135
+[^f-a01f-custom-ops-py]: `vllm/_custom_ops.py` `rms_norm` L239-L257 and `fused_add_rms_norm` L343-L357 (`hasattr(torch.ops._rocm_C, ...)` then `_rocm_C` call), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/vllm/_custom_ops.py#L239-L357
+[^f-a01f-cmake]: `CMakeLists.txt` L1572-L1578 (`VLLM_ROCM_EXT_SRC` EXL3 list plus `csrc/rocm/layernorm.cu`), dest at a01f2637. https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/CMakeLists.txt#L1570-L1578
+[^t57-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042), "[ROCm][FA-RDNA2] Split TUs, KVStorageTraits policy, and frozen RdnaAttnConfig (#257)", committed 2026-12-04 12:39 Europe/Paris (git); `csrc/rocm/fa_rdna2.cu` removed, `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu` and three headers added; range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042). Read 2026-12-04 ~13:05 Paris.
