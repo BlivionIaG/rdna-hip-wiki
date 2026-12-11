@@ -19,10 +19,17 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/models/qwen4_exp/amd/mono/rdna2/gdn.py
   - https://github.com/opengfx1030/vllm-rdna/commit/655cde1ce20838cf86f6a2f071db53cac089727b
   - https://github.com/opengfx1030/vllm-rdna/commit/2436df23358ef8b9397076c0663707ec3dce69bf
+  - https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd
 ---
 # MonoKernel on gfx1030: what dest built
 
 Silicon locks from the MonoKernel merge into dest `rdna_extras` (PR #94, tip `1c1426d5` = `1c1426d585c9b2653265947734225721cfc7ea6e`).[^pr94] This page supersedes the open questions in [monokernel-gfx1030-plan.md](monokernel-gfx1030-plan.md), which stays as the historical plan read at `e245a469`. No tok/s here; the fork's own results live under `docs/rdna/monokernel/`.[^readme]
+
+## Update at dest `rdna_extras` @ `3e274335` (checked 2026-11-15)
+
+*(Historical @ `3e274335`: `e7dce791` later changes `mono_gdn_rdna2.cu` (+14/−3, `Args` gains `M`, `N`; padded spec-verify tail rows zeroed); not re-read here.)*
+
+PR #168 adds `mono_gdn_lq_rdna2`: the same `gdn_fused_k` launch with a `LQ=true` template that rebuilds the 32-row tile from a LeapQuant blob and appends records instead of writing per-token FP32 state. Occupancy and dynamic LDS of the fused kernel are unchanged (`__launch_bounds__(256)`, no `waves_per_eu`). Default off (`VLLM_RDNA_GDN_LEAPQUANT`). There is still no persistent / cooperative grid sync. Full silicon lock: [../linear-attn/gdn-leapquant.md](../linear-attn/gdn-leapquant.md).[^mono-3e274335]
 
 ## Update at dest `rdna_extras` @ `f36f05b9` (checked 2026-11-05)
 
@@ -61,7 +68,7 @@ All three sources are in the gfx1030 HIP list in `CMakeLists.txt`.[^cmake] Off b
 
 ## Grid sync and residency (occupancy first)
 
-- **Plain launch, own barrier, not cooperative launch.** K2 separates phases with a grid barrier on a generation counter in global memory (agent-scope atomics, bounded wait, no `grid.sync()`); a timeout writes a sticky `{code, phase, wg}` record, every WG leaves, and a later launch that sees the record writes NaN and exits.[^k2hdr][^barrier]
+- **Plain launch, own barrier, not cooperative launch.** L0 acquire craft after that barrier: [l0-acquire-barrier-occupancy.md](../../silicon/occupancy/l0-acquire-barrier-occupancy.md). K2 separates phases with a grid barrier on a generation counter in global memory (agent-scope atomics, bounded wait, no `grid.sync()`); a timeout writes a sticky `{code, phase, wg}` record, every WG leaves, and a later launch that sees the record writes NaN and exits.[^k2hdr][^barrier]
 - **Why:** the P0 probe found HIP refuses `hipLaunchCooperativeKernel` for 72 × 64 KiB WGs in the default WGP build (`hipErrorCooperativeLaunchTooLarge`, also at capture) although 72 are co-resident; it works only with `-mcumode`. `grid.sync()` is unbounded and hung when one WG bailed.[^p0coop][^p0bound]
 - **Occupancy API under-reports 2× in WGP mode.** `hipOccupancy*` reports 36 units ("CUs" = WGPs) at 64 KiB each; the V620 held 72 × 64 KiB × 256-thread WGs co-resident in both WGP and CU mode.[^p0res]
 - **So dest computes the cap from the code object:** waves per SIMD = min(16, 1024 / VGPRs) (wave32), 2 SIMDs per CU, 64 KiB LDS per CU, CUs = 2 × the reported WGP count; grid = min(by-waves, by-LDS) WGs per CU × CUs.[^cap]
@@ -146,3 +153,4 @@ Marked historical in the plan page (`e245a469`): "plan, nothing built"; "coopera
 [^k2checks]: [mono_k2_rdna2.cu:2525–2544](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/csrc/rocm/mono_k2_rdna2.cu#L2525-L2544) @ b74028935393d1e21f73f80f65f506c9ea4639af.
 [^k2lds]: [mono_k2_rdna2.cu:917–922](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/csrc/rocm/mono_k2_rdna2.cu#L917-L922) @ b74028935393d1e21f73f80f65f506c9ea4639af.
 [^k2capslot]: [mono_k2_rdna2.cu:2429–2436](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/csrc/rocm/mono_k2_rdna2.cu#L2429-L2436) @ b74028935393d1e21f73f80f65f506c9ea4639af.
+[^mono-3e274335]: opengfx1030/vllm-rdna merge [`3e274335`](https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd) (2026-11-14 23:12 Paris), PR #168. Silicon detail: [gdn-leapquant.md](../linear-attn/gdn-leapquant.md). Later change: commit [`e7dce791`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5).
