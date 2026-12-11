@@ -23,7 +23,7 @@ flowchart LR
   E --> quant_formats["quant-formats/<br/>FP16 path, NVFP4, INT2, W4A4, EXL3, ROCmFPX"]
   E --> spec_decoding["spec-decoding/<br/>specdec, MTP, DFlash, DSpark"]
   E --> multi_gpu["multi-gpu/<br/>PD disagg, DeepEP-style A2A, PLX engine angle"]
-  E --> alt_engines["alt-engines/<br/>llama.cpp, ExLlama, hipfire, hippih(x), FlyDSL"]
+  E --> alt_engines["alt-engines/<br/>llama.cpp, ExLlama, hipfire, hippih(x), hix2, FlyDSL"]
   E --> run_recipes["run-recipes/<br/>DSv4 Flash, Qwen3.5, leapdragon"]
   E --> notes["notes/<br/>dated digests, not the contract"]
   scheduling -.-> attention
@@ -129,6 +129,7 @@ Every page ends with `## Sources` (URLs checked 2026-10-11) and carries footnote
 | [hippih.md](alt-engines/hippih.md) | Older stub / Vega lab — see [hippihx.md](alt-engines/hippihx.md) for V620 op zoo |
 | [hippihx.md](alt-engines/hippihx.md) | HIP op zoo (locked) — thin `rdna_extras`; migrate after ticket-26 |
 | [hipfire.md](alt-engines/hipfire.md) | warpfront/hipfire — Rust+HIP engine; gfx1030 portable DOT/sdot4; not extras pivot |
+| [hix2.md](alt-engines/hix2.md) | BlivionIaG/hix2 — Zig + `/dev/kfd` AQL engine, zero ROCm runtime; 163-kernel occupancy/ISA pass at `738fdd2e` (ROCm 7.2.4 CI numbers), persistent decode megakernels, P2P TP, HI2 v5 (no v6) |
 | [flydsl.md](alt-engines/flydsl.md) | FlyDSL gfx1030 gates — compiler yes, shipped MFMA/WMMA kernels no |
 | [llamacpp-rocmfpx.md](alt-engines/llamacpp-rocmfpx.md) | llama.cpp side project: `build-rdna2.sh` on V620 |
 

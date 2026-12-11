@@ -129,7 +129,7 @@ Added in the 2026-10-11 sourcing pass:
 - dest `csrc/rocm/q_gemm_rdna2.cu` (W4A16 dequant → fdot2) — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/q_gemm_rdna2.cu>
 - dest `csrc/rocm/moe_q_gemm_rdna2.cu` — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/moe_q_gemm_rdna2.cu>
 - dest `csrc/rocm/skinny_gemms.cu` — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/skinny_gemms.cu>
-- dest `csrc/rocm/fa_rdna2.cu` — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/fa_rdna2.cu>
+- dest `csrc/rocm/fa_rdna2_*.cu` (`fa_rdna2.cu` was split at `315fcb70`; the old branch link no longer resolves) — <https://github.com/opengfx1030/vllm-rdna/tree/315fcb7045283f8be0ee1697e64d4ca18f971042/csrc/rocm>
 - dest `csrc/rocm/q_gemm_rdna3_wmma.cu` (gfx1100-only WMMA path, separate fatbin target) — <https://github.com/opengfx1030/vllm-rdna/blob/rdna_extras/csrc/rocm/q_gemm_rdna3_wmma.cu>
 - vLLM `vllm/platforms/rocm.py` (arch gates, `supports_fp8`, custom paged-attn, custom AR) — <https://github.com/vllm-project/vllm/blob/main/vllm/platforms/rocm.py>
 - AMD, *RDNA 2 Shader Instruction Set Architecture* (ISA 70648) — <https://www.amd.com/content/dam/amd/en/documents/radeon-tech-docs/instruction-set-architectures/rdna2-shader-instruction-set-architecture.pdf>
