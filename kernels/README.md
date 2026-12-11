@@ -33,13 +33,13 @@ Pages are grouped by topic. Each folder has its own README index; this page is t
 
 | Folder | What lives there | Pages |
 |---|---|---|
-| [quant/](quant/README.md) | Weight/activation format contracts: pack, dequant, which DOT. | 17 |
-| [gemm-moe/](gemm-moe/README.md) | Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. | 6 |
-| [attention/](attention/README.md) | Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, indexer. | 6 |
+| [quant/](quant/README.md) | Weight/activation format contracts: pack, dequant, which DOT. | 18 |
+| [gemm-moe/](gemm-moe/README.md) | Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. | 7 |
+| [attention/](attention/README.md) | Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, indexer. | 7 |
 | [linear-attn/](linear-attn/README.md) | Linear-attention / recurrent kernels: GDN decode + prefill, causal conv1d, FlashKDA. | 4 |
-| [aot-glue/](aot-glue/README.md) | Small HIP glue that replaces Triton JIT: RMSNorm, AOT list. | 2 |
-| [models/](models/README.md) | Model-specific HIP glue (one page per model family). | 4 |
-| [persistent/](persistent/README.md) | Persistent single-launch decode kernels (MonoKernel class): gfx1030 port plan. | 1 |
+| [aot-glue/](aot-glue/README.md) | Small HIP glue that replaces Triton JIT: RMSNorm, AOT list. | 3 |
+| [models/](models/README.md) | Model-specific HIP glue (one page per model family). | 5 |
+| [persistent/](persistent/README.md) | Persistent single-launch decode kernels (MonoKernel class): gfx1030 port plan. | 2 |
 | [overlays/](overlays/README.md) | Reviews of other gfx1030 trees we harvest from (read-only). | 2 |
 
 Figures: [img/](img/) holds primary-source figures (each with caption, source and licence on the page that uses it).
