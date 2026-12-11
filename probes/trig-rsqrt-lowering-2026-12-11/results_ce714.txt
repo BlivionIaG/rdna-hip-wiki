@@ -1,0 +1,6 @@
+kernel               VGPR SGPR scr Occ insts v_sin v_cos fract cndmask cmp mul fma/mad mbcnt_hi ldexp v_rsq v_sqrt v_exp v_log branch
+a4_amdgcn            4    ?    0   16     18     1     1     0       0   0   1       0        0     0     0      0     0     0      0
+a6_llvm_sin          5    ?    0   16     22     1     1     0       0   0   2       0        0     0     0      0     0     0      0
+n2_amdgcn_rsq        4    ?    0   16     14     0     0     0       0   0   0       0        0     0     1      0     0     0      0
+n4_sqrtf             8    ?    0   16     29     0     0     0       5   4   2       2        0     0     0      1     0     0      0
+n5_one_over_sqrt     8    ?    0   16     40     0     0     0       5   4   3       7        0     0     0      1     0     0      0
