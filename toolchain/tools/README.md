@@ -89,6 +89,7 @@ llama.cpp's spill job (`.github/workflows/hip-quality-check.yml` on master, read
 - **gfx1100: Later.** RDNA 3 (`gfx1100`–`gfx1103`) is listed as a primary target with native HSACO execution, rated "Broad" correctness and "Tuned" performance.[^hrxtargets] A `loom-serve` smoke test would be a side experiment, separate from any vLLM stack.
 - **HIP binding.** `libhrx/src/binding/hip/amdhip64.map` is a `libamdhip64` symbol version script "generated from TheRock nightly libamdhip64.so exports".[^hrxhip] The binding's device-info code maps `gfx1030` to compute capability 10.3,[^hrxinit] but loading hipcc-built gfx1030 code objects through it is untested here (unsourced as working).
 - **Reference docs.** `docs/reference/amd/gpu/` documents PM4, SDMA, queues and counters with footnotes to driver and kernel sources.[^hrxdocs] Cache-policy and silicon claims from it belong on the [silicon/](../../silicon/) pages, not here.
+- **Queue count knob (watch).** [hrx-system#3731](https://github.com/ROCm/hrx-system/pull/3731) (open, filed 2026-12-11) follows #3695. The HIP binding always gets the HAL default of four provisioned compute queues (`queue_count = 4`), uses at most two, and acquires more for prioritized streams. The PR lets HIP applications set the count. Until it lands, keep prioritized streams few on gfx1100 (see the idle-power note in [runtime/](../runtime/README.md)).
 
 ## rocprofiler-compute counters on gfx1100 (community fix rejected; gfx110x support PR open)
 
@@ -99,6 +100,12 @@ Update 2026-12-07: the maintainer closed #16815 unmerged on 2026-12-07 03:05 UTC
 Update 2026-12-09: [rocm-systems#17880](https://github.com/ROCm/rocm-systems/pull/17880) (open, filed 2026-12-08 21:49 Europe/Paris, JIRA AIPROFCOMP-1107) adds profile and analyze support to `rocprof-compute` for gfx1100, gfx1101 and gfx1102. It adds SoC classes, a metric library, analysis configs, metric sets and a Memory Chart, registers Navi 31/32/33 in `mi_gpu_spec`, and adds an RDNA performance-model doc page. The PR says it was validated on gfx1101 hardware with TheRock 10.4. It is a fork PR waiting for review. So the 2026-11-25 "no Navi3 plans" answer may no longer hold. If it merges, it is the upstream route for W7800/7900 XTX derived metrics and the fork YAML is not needed. It will not reach a TheRock release before 10.4 at the earliest, and nothing covers gfx1030.[^sys17880]
 
 For us: if `rocprof-compute` on a W7800 or 7900 XTX reports missing counters, this is the first suspect; plain `rocprofv3` counter collection uses the SDK definitions and is the fallback. Whether the 7.14.0 tree predates #9541 was not checked. gfx1030 is not part of the PR.
+
+## rocprofv3 ATT / thread trace faults on gfx11 develop builds (fix PR open)
+
+[rocm-systems#18102](https://github.com/ROCm/rocm-systems/pull/18102) (open, filed 2026-12-10, ticket ROCM-30884): [#16377](https://github.com/ROCm/rocm-systems/pull/16377) (merged 2026-11-25, after therock-10.2 on 2026-11-18) zeroes the SQTT buffer base registers at the end of `SqttBuilderTemplate::End()`. The PR says the gfx10/gfx11 SQ thread-trace engine still writes after the stop sequence and never re-reads `BASE_HI`, so clearing `BASE_LO` points the next write at `BASE_HI << 44` (`0x700000000000` on Navi31). Result: `Memory access fault by GPU ... SQG` and a ROCr abort in every ATT/thread-trace test on gfx1100. gfx12 issues `THREAD_TRACE_FINISH` first and is unaffected. The fix clears only the capacity registers.
+
+For us: expect ATT / thread trace on gfx1100 to fault with rocprofiler-sdk from develop or nightlies after 2026-11-25. Use therock-10.2 or older SDKs until #18102 lands. The PR text says gfx10 shares the engine behavior, but only gfx1100 was tested. Treat gfx1030 on post-11-25 nightlies as affected until measured.
 
 ## `rocprofv3 --kernel-trace` crashes HIP graph replays (old SDKs)
 

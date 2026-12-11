@@ -969,3 +969,21 @@ Compared with the domain pass of 2026-12-09 ~10:30. **No dest bump** (live **7.1
 | [AMDResearch/kiwi#4](https://github.com/AMDResearch/kiwi/pull/4) | Closed watch | Merged 2026-12-09 (MPMC H2D slot claiming and the GFX11 delayed-chunk test). |
 
 Still open: TheRock#10500, rocm-systems#10713 and #17880, clr#301, pytorch#208468, vllm#54728 (stale). Skipped: TheRock#10603 (CI-only JIT allocator test link), hip#3909 (Windows gfx1102 Vulkan interop), gfx1150/1151/1201-only tuning PRs.
+
+## 2026-12-11 ~10:30: domain pass (ROCm 10.2 vLLM image legacy IPC breaks RCCL on stock kernels; gfx11 ATT fault on develop; AOTI -O3 landed; not a dest bump)
+
+Compared with the domain pass of 2026-12-10 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-systems#17708](https://github.com/ROCm/rocm-systems/pull/17708) | **Take (comms)** | AMD's ROCm 10.2 vLLM image sets `HSA_ENABLE_IPC_MODE_LEGACY=1`. On in-tree amdgpu (no dkms IPC ioctls) RCCL P2P buffer export fails and init dies. The PR also fixes the no-peer-access topology bug and the gfx1201 LL-over-SHM hang. Open. Our Dockerfile does not set the variable. New section in [comms/](../comms/README.md). |
+| [rocm-systems#18102](https://github.com/ROCm/rocm-systems/pull/18102) | **Take (tools)** | #16377 (merged 2026-11-25) zeroes the SQTT base registers at stop. The gfx10/gfx11 engine keeps writing, so ATT faults at `0x700000000000` on gfx1100. Fix PR open. therock-10.2 predates #16377. gfx1030 untested. New section in [tools/](../tools/README.md). |
+| [pytorch#208468](https://github.com/pytorch/pytorch/pull/208468) | Closed watch | AOTI multi-arch `-O3` landed as `ba2a0570` on 2026-12-10. Updated in [libraries/](../libraries/README.md). |
+| [hrx-system#3731](https://github.com/ROCm/hrx-system/pull/3731) | Watch (tools) | Lets HIP apps set the HRX queue count (follow-up to #3695). Open. Noted in the HRX section. |
+| [llama.cpp#34229](https://github.com/ggml-org/llama.cpp/pull/34229) | Watch | RDNA3 mmf cutoff raised from 8 to 14 columns: f16 at n=9-14 is 46-70% faster per op on a 7900 XTX (ROCm 7.2.1). Open. |
+| [llama.cpp#34383](https://github.com/ggml-org/llama.cpp/pull/34383) | Watch | WMMA FA for masked MHA (`gqa_ratio == 1`, >= 32 queries) on RDNA: 1.4-2.6x, measured on gfx1200 only. Open. Not for gfx1030 (no WMMA). |
+| [llama.cpp#34217](https://github.com/ggml-org/llama.cpp/pull/34217) | Watch | RDNA2 MoE MMVQ half-warp split. The author closed it on 2026-12-10 to meet the one-open-PR rule for new contributors and will reopen it after #34216 merges. Not rejected. |
+| [rocm-systems#16465](https://github.com/ROCm/rocm-systems/pull/16465) | Watch (runtime) | The clr occupancy APIs return configurations that fail to launch: LDS above `sharedMemPerBlock` but within the 128 KiB WGP pool on gfx11/12, and launch bounds ignored. Open. |
+| [ROCm/vllm#1473](https://github.com/ROCm/vllm/pull/1473) | Leave (engine FYI) | AMD's ROCm/vllm `gfx11` branch merged upstream on 2026-12-10 (tested on gfx1151, ROCm 10.4.0a20261210). It turns off "extensible KV cache" by default to avoid a perf regression. |
+
+Still open: TheRock#10500, rocm-systems#10713 and #17880, clr#301, vllm#54728 (stale). Skipped: the rocKE RDNA3/RDNA4 conv PRs (rocm-libraries#17639/#17645/#17655, conv rather than the LLM path), hip-ep wave64 build fixes, rocm-systems#18139 (char1-4 signedness, CUDA parity), and gfx115x/gfx1201/gfx1250-only tuning. GitHub search rate limits cut short part of the pytorch/triton/llvm/sgl org sweep this pass.
