@@ -18,6 +18,7 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/2bf779784d938e2981c56405f2586c3623e20b7e
   - https://github.com/opengfx1030/vllm-rdna/blob/00f106c5b035bd6d562267bfee9e4ac020b7055d/CMakeLists.txt
   - https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e
+  - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
 ---
 # Kernels
 
@@ -113,7 +114,7 @@ Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdo
 | [attention/mla-sparse.md](attention/mla-sparse.md) | scalar fp32 FMA | Decode + prefill HIP in `rdna/dsv4/sparse_mla_decode.cu` at `1dc3bac4`; DSv4 selects it when the ops are built |
 | [attention/lightning-indexer.md](attention/lightning-indexer.md) | `fdot2` at `1dc3bac4` (scalar half FMA at `9a344444`) | `rdna/dsv4/indexer_mqa_logits.cu` decode + prefill at `1dc3bac4` |
 | [attention/sage-qk.md](attention/sage-qk.md) | QK `sdot4`, PV `fdot2` | Spec |
-| [attention/kv-int8.md](attention/kv-int8.md) | i8 load + cvt → `fdot2`; `int8_fp16_block` prefill QK and PV `sdot4` @ `32d4cd85` | *Historical:* built, not wired at `1dc3bac4`. Opt-in `int8_fp16_block` since `b473bbad`; PV `sdot4` from `32d4cd85` (#256) |
+| [attention/kv-int8.md](attention/kv-int8.md) | i8 load + cvt → `fdot2`; `int8_fp16_block` prefill QK and PV `sdot4` @ `32d4cd85` | *Historical:* built, not wired at `1dc3bac4`. Opt-in `int8_fp16_block` since `b473bbad`; PV `sdot4` from `32d4cd85` (#256); prefill unchanged at `315fcb70` (#257)[^t57-tip] |
 | [attention/triton-attention-gfx1030.md](attention/triton-attention-gfx1030.md) | stock Triton attention baseline + ISA map | Baseline evidence @ vLLM `49fb2ee`, not tuning. FP16 only |
 
 ### Linear attention — [linear-attn/](linear-attn/README.md)
@@ -168,3 +169,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-2bf77978]: opengfx1030/vllm-rdna commit [`2bf77978`](https://github.com/opengfx1030/vllm-rdna/commit/2bf779784d938e2981c56405f2586c3623e20b7e) (2026-11-18 14:11 Paris): "Merge upstream vLLM v0.34.0 into RDNA integration branch".
 [^f-00f106c5-cmake]: `CMakeLists.txt` @ `00f106c5` L55 (`HIP_SUPPORTED_ARCHS`, identical line at `1e1cac53`), L1620-L1645 (`VLLM_SKINNY_SRC`), L1780-L1831 (gfx1030 list). <https://github.com/opengfx1030/vllm-rdna/blob/00f106c5b035bd6d562267bfee9e4ac020b7055d/CMakeLists.txt#L55>
 [^c-8d141bdc]: opengfx1030/vllm-rdna merge [`8d141bdc`](https://github.com/opengfx1030/vllm-rdna/commit/8d141bdc80b3124315a4a1e52ab4485cb6974f5e) (2026-11-27 08:45 Paris), merge of #229; range [`93c59de2...8d141bdc`](https://github.com/opengfx1030/vllm-rdna/compare/93c59de2b50ccea1b26f299e2ac5713861ffb2e3...8d141bdc80b3124315a4a1e52ab4485cb6974f5e) merges #221, #222, #224, #225, #228, #229. HIP changes are in `9a706f6a` + `cda6ef6e` (#221) and `750bbc8e` (#222). Launch bounds, LDS arithmetic and per-line permalinks are on the linked pages.
+[^t57-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042), "[ROCm][FA-RDNA2] Split TUs, KVStorageTraits policy, and frozen RdnaAttnConfig (#257)", committed 2026-12-04 12:39 Europe/Paris (git); `csrc/rocm/fa_rdna2.cu` removed, `fa_rdna2_{cache,decode,int4,legacy,prefill}.cu` and three headers added; range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042). Read 2026-12-04 ~13:05 Paris.
