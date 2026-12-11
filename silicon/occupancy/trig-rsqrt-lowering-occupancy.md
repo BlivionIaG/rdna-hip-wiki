@@ -60,7 +60,7 @@ Full RoPE, NeoX layout, head_dim 128, one wave per (token, head), 2 pairs per la
 | r1 `sincosf(p·inv[i])` | 19 | 325 | 0 (all in ocml VALU) |
 | r2 `__sinf` / `__cosf` | 13 | 82 | 2 `v_sin` + 2 `v_cos` |
 | r3 `__builtin_amdgcn_sinf/cosf` | 13 | 82 | same |
-| r4 r3 + explicit `r - floorf(r)` | 13 | 86 | same + 2 `v_floor`/`v_sub` pairs (no `v_fract` emitted) |
+| r4 r3 + explicit `r - floorf(r)` | 13 | 86 | same + 4 VALU for the floor/subtract (no `v_fract` emitted) |
 
 `inv_freq = θ^(−2i/d)`: `powf` 14 VGPR / 149 insts (4 `v_ldexp`, 10 selects); `exp2f(−2i/d·log2 θ)` 8 / 28; `__builtin_amdgcn_exp2f` 8 / 23. `-ffast-math` collapses `powf` to 4 / 21.[^probe]
 
@@ -88,7 +88,7 @@ Read:
 | **Take (Now)** | Fused RoPE in new gfx1030 HIP: `__sincosf` (or `__builtin_amdgcn_sinf/cosf` on a revolutions-scaled angle) when the angle is already range-reduced or bounded (ViT patch grid, short context); no `fract` / `floorf` needed on gfx1030.[^feat][^mesa] |
 | **Take (Now)** | `inv_freq` on device: `exp2f(k·log2 θ)` (or the builtin), never `powf` (149 → 23–28 insts). Better: compute it once on host / at load time. |
 | **Take (Now)** | RMSNorm / L2-norm scale: `__builtin_amdgcn_rsqf` (= `__frsqrt_rn`) once per row; avoid `1.f/sqrtf`. Keep `rsqrtf` where the sum can be denormal and eps is not added (eps > 2^-126 makes the input normal, so the bare op is safe after `+eps`). |
-| **Leave (Now)** | Accurate `sincosf` for long-context RoPE unless the angle is first reduced in fp64; once reduced to [−π, π] the Payne-Hanek path never runs and the remaining cost is ~120 VALU per angle. |
+| **Leave (Now)** | Accurate `sincosf` for long-context RoPE unless the angle is first reduced in fp64; once reduced to [−π, π] the Payne-Hanek path never runs and the remaining cost is the small-argument ocml path (~4× the instructions of `__sincosf`, a0 vs a3). |
 | **Leave (Now)** | Do not copy CUDA/GFX6-era `fract` guards before `v_sin` into gfx1030 code; LLVM and Mesa both drop them from GFX8/9 on.[^feat][^mesa] |
 | **Dead** | Expecting `__frsqrt_rn` to be correctly rounded on AMD: it is `v_rsq_f32`.[^hdr] |
 
@@ -96,7 +96,7 @@ Read:
 
 No change made. **Later** notes, not cards:
 
-- `inkling2_dspark_rdna2.cu:907-911` reduces `pos·inv_freq` in **fp64** to [−π, π] then calls `sincosf`: correct for long context; the Payne-Hanek branch is never taken. `__sincosf` there would save ~120 VALU per angle (2 angles per lane per token) at an accuracy cost that is unmeasured.[^extras]
+- `inkling2_dspark_rdna2.cu:907-911` reduces `pos·inv_freq` in **fp64** to [−π, π] then calls `sincosf`: correct for long context; the Payne-Hanek branch is never taken. `__sincosf` there would replace the small-argument ocml path with one multiply + 2 TRANS (2 angles per lane per token) at an accuracy cost that is unmeasured.[^extras]
 - `rdna/hy4/indexpool_rdna2.cu:110` calls **`__sincosf(freq)`** with `freq = t·inv` unreduced (L80–96): legal on gfx1030 (no ±256 limit), but at long context the angle carries fp32 rounding plus one more from the 1/(2π) multiply. If an indexer A/B ever shows long-context drift versus the reference, look here first.[^extras]
 - `inkling2_vit_rdna2.cu:596` `sincosf` on patch-grid angles (small): fast-path only, ~4× the VALU of `__sincosf`; small kernel.[^extras]
 - `rsqrtf` is used for every RMSNorm in `inkling2_glue`, `inkling2_dspark`, `hc_rdna2`, `rdna/hy4/*`, `rdna/dsv4/*`, `mono_qsa_decode`, `gemm_w8a8_i8` (once per row, after `+eps`): +2 selects each, no occupancy effect. `gdn_leapquant_rdna2.cu:630-631` already uses `__frsqrt_rn`.[^extras]
