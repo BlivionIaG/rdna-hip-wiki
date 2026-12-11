@@ -40,6 +40,7 @@ Up: [silicon/](../README.md)
 | [lds-dma-occupancy.md](lds-dma-occupancy.md) | VMEM-to-LDS direct loads: gfx1030 **has** MUBUF/GLOBAL `lds`-bit loads (dword and narrower; LLVM `vmem-to-lds-load-insts` in GFX10, not GFX11/12); drops prefetch destination VGPRs (probe 36→27) at one `M0` write per load; no `dwordx4`; LDS bytes unchanged; ROCm 7.14.0 clang accepts size 4 on gfx1030 (re-probe 2026-11-09); not a PIX MaxWaves row |
 | [salu-occupancy.md](salu-occupancy.md) | Scalar ALU (SALU) issue / scalar-pipe contention: ~1 SALU per CU / 2 per WGP (deck); CF / EXEC / s_mov / post-SMEM waits burn shared SALU inside a held VGPR∩LDS slot; not a PIX MaxWaves row; warn against HIP CDNA 5-issue |
 | [address-mode-occupancy.md](address-mode-occupancy.md) | VMEM address mode: 64-bit `vaddr` (2 VGPR/addr) vs GLOBAL `SADDR` + 32-bit offset (1) vs buffer V# `offen`+`soffset` (1 shared); dword gathers 23–40 → 17 VGPR in probe, dwordx4 unchanged (addr aliases dest); not a PIX MaxWaves row |
+| [issue-pipe-occupancy.md](issue-pipe-occupancy.md) | Independent issue pipes (VALU ∥ VMEM ∥ LDS ∥ SALU): not a PIX MaxWaves row; sibling-wave / ILP fill of parked time inside a held VGPR∩LDS slot; Leave CDNA 5-issue + RDNA3 VOPD |
 
 ## Sources
 
