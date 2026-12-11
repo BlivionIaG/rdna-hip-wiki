@@ -1,5 +1,6 @@
 ---
 title: "GDN chunked prefill — extras HIP (`aac1fcd6`)"
+updated: 2026-12-07
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/7a6d6757ad5916f5ef3fa6648c77da7f885be045
   - https://github.com/opengfx1030/vllm-rdna/blob/a01f26374e4ce6e8b8072c6bd0ef81ebd2387e0a/docs/rdna2/v0.31.0-port-notes.md
@@ -39,12 +40,48 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/e1ebb1f3fa6bebe8822036b12f03da6220b611a6
   - https://github.com/opengfx1030/vllm-rdna/blob/e1ebb1f3fa6bebe8822036b12f03da6220b611a6/csrc/rocm/gdn_prefill_delta_h_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/e1ebb1f3fa6bebe8822036b12f03da6220b611a6/docs/rdna2/tuning.md
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
+  - https://github.com/opengfx1030/vllm-rdna/commit/12e29405fa256ea4ee0d4d68ae56c86e922ec20d
+  - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_o_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_solve_wy_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_prep_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
 ---
 # GDN chunked prefill — extras HIP (`aac1fcd6`)
 
+## Update at dest `rdna_extras` @ `e7dce791` (checked 2026-12-07)
+
+The range `315fcb70 → e7dce791` changes every GDN prefill kernel. #267 (`12e29405`) retunes kkt, solve_wy and o and makes the BV 32 pipe kernel (variant 1) the `delta_h` default. #269 (`e7dce791`) adds a 32-token sub-staged `delta_h` kernel (variant 6, now the default), an `INPLACE` state path, a fused kkt + solve_wy kernel and a fused conv + prep kernel.[^e7g-tip] Counts: box clang 17 (not ROCm 7.14). WG/WGP is arithmetic: 64 wave slots, 1,024 VGPRs per SIMD in granules of 16, 128 KiB LDS per WGP.[^e7g-box]
+
+| Kernel (line @ `e7dce791`) | Threads / `waves_per_eu` | LDS (B) | VGPR `315fcb70` → `e7dce791` | WG/WGP old → new (VGPR, LDS) | DOT / cross-lane | Used by default? |
+|---|---|---|---|---|---|---|
+| `gdn_prefill_delta_h_pipe32_kernel<ST, 16, 32, false>` (L693, new #269) | 128 / (4, 8) | 18,560 static | — → 126 | — → 7 (8, 7) | `fdot2` 64; DPP 12 (`gdn_ksum_dpp`) | **yes**, `VLLM_RDNA_GDN_DH_PIPE` unset = 6 |
+| same, `INPLACE = true` | 128 / (4, 8) | 18,560 | — → 162 (`__half`) / 183 (`float`) | — → 5 (5, 7) | same | yes, in-place state path |
+| `pipe32<ST, 32, 32, *>` (variant 5) | 256 / (4, 8) | 20,608 | — → 108 / INPLACE 144–160 | — → 4 / 3 | same | opt-in |
+| `gdn_prefill_delta_h_pipe_kernel<ST, 32, KPAIR, *>` (L407, variants 1 / 3) | 256 / (4, 8) | 41,216 | 110–113 → 110–113 / INPLACE 166–169 | 3 → 3 / **2** | `fdot2` 64; DPP 12 | opt-in (was the default at `12e29405`) |
+| `pipe_kernel<ST, 64, KPAIR, *>` (variants 2 / 4) | 512 / (4, 8) | 49,408 | 92–95 → 92–95 / INPLACE 148–151 | **2** → **2** / **1** | same | opt-in |
+| `gdn_prefill_delta_h_packed_kernel<ST, INPLACE>` (L99, variant 0) | 256 / (4, 8) | 37,120 dynamic (`kSmem`) | 100 → 100 | 3 → 3 (4, 3) | `fdot2` 64; `ds_bpermute` | fallback for unaligned pointers |
+| `gdn_prefill_kkt_solve_wy_rdna2_kernel` (solve_wy L492, new #269) | 256 / (4, 8) | 28,416 static | — → 101 | — → 4 (4, 4) | `fdot2` 136 | **yes** whenever the op is built |
+| `gdn_prefill_solve_wy_rdna2_kernel` (L151) | 256 / (2, 4) → (4, 8) (#267) | 28,160 | 168 → 83 | **2** → 4 (5, 4) | `fdot2` 1,024 → 8 | fallback only (fused kernel above) |
+| `gdn_prefill_kkt_rdna2_kernel` (kkt L81) | 256 → 160 (#267) / (2, 4) | 16,640 → 17,152 | 133 → 95 | 3 → 7 (8, 7) | `fdot2` 128 | fallback only |
+| `gdn_prefill_o_rdna2_kernel` (o L271) | 256 / (2, 4) → (4, 8) (#267) | 61,696 → 25,600 dynamic | 118 → 164 (`float`) / 170 (`__half`) | **2** (4, 2) → **2** (2, 5) | `fdot2` 192 → 96 | yes |
+| `gdn_prefill_conv_prep_rdna2_kernel` (prep L386, new #269) | 128 / none | 17,168 static | — → 60 | — → 7 (16, 7) | `fdot2` 64; `ds_bpermute` | yes, pure-prefill fp16 batches |
+| `gdn_prefill_prep_rdna2_kernel` (prep L137) | 128 / none | 4 | 115–116 → 115–116 | 8 → 8 | `fdot2` 64 | when conv_prep is not taken |
+
+0 VGPR spills, 0 SGPR spills, 0 scratch on every row above.[^e7g-box] No `sdot4`, `sdot8`, `udot` or `permlane`. DPP appears only in the `delta_h` pipe kernels: quad_perm `[1,0,3,2]` (`0xB1`), quad_perm `[2,3,0,1]` (`0x4E`) and `row_xmask:4` (`0x164`) in `gdn_ksum_dpp`.[^e7g-dh]
+
+- **Selection.** `VLLM_RDNA_GDN_DH_PIPE` is a C++ `getenv` read on every call. The default is `6` in both the out-of-place and the in-place launcher (it was `0` at `315fcb70` and `1` at `12e29405`). `5` = pipe32 BV 32; `1`–`4` = the 64-token pipe kernel (BV 32 / 64, plain / `KPAIR`); `0` = packed. Any non-16-byte-aligned k / u / w / v_new pointer forces `0`.[^e7g-sel]
+- **Python path.** The HIP chain still needs `VLLM_GDN_HIP_PREFILL` (default `"1"`). Inside it, `gdn_prefill_kkt_solve_wy_rdna2` replaces kkt + solve_wy whenever the op is present. `gdn_prefill_delta_h_inplace_rdna2` runs when `ssm_state` and `state_indices` are passed. `gdn_prefill_conv_prep_rdna2` runs on prefill-only batches (no decodes) with fp16, 16-byte-aligned `mixed_qkv`. The output norm takes `gdn_gated_rms_norm_quant_rdna2` (in `gemm_w8a8_i8_rdna2.cu`, see [gemm-moe/w8a8-w8a16-w4a8-gemm.md](../gemm-moe/w8a8-w8a16-w4a8-gemm.md)) when the norm is fp16, head 128, with a SiLU / sigmoid gate.[^e7g-py]
+- **`o` occupancy: compiler disagreement.** The #267 message says "K=64 LDS tiling to 25.6 KiB for 2 WG/CU, 125 VGPR" (2 WG/CU = 4 WG/WGP). Clang 17 gives 144 VGPR at `12e29405` and 164–170 at `e7dce791`, so 5 waves/SIMD and **2 WG/WGP**. The LDS cut (61,696 → 25,600 B) removed the LDS limit, and on this compiler VGPRs now hold it at the same 2.[^e7g-pr267][^e7g-o]
+- **Source comment vs arithmetic.** The `delta_h` launcher comment says variants 5–6 use "<=20.1 KiB LDS, up to 3 WGs/WGP". On the box counts, variant 6 is LDS-bound at 7 WG/WGP (VGPR term 8).[^e7g-sel]
+- **MonoKernel decode (`mono_gdn_rdna2.cu`).** `gdn_fused_k<0, true, true>` SGPR spills go 68 → 72 and `<0, false, true>` 16 → 17. VGPR stays 73–128 and there are 0 VGPR spills. The spills were already there before this range.[^e7g-box]
+
+Red flags in this range: `o` at 2 WG/WGP (VGPR-bound on clang 17); the opt-in variants 1–4 at 1–3 WG/WGP (INPLACE BV 64: 1); SGPR spills in `gdn_fused_k` (decode, pre-existing).
+
 ## Update at dest `rdna_extras` @ `e1ebb1f3` (checked 2026-11-03)
 
-`0fc943cb` adds an opt-in latency-hiding `delta_h` kernel, `gdn_prefill_delta_h_pipe_kernel<ST, BV, KPAIR>`. The default is unchanged: with `VLLM_RDNA_GDN_DH_PIPE` unset or `0`, the shipped `gdn_prefill_delta_h_packed_kernel` (256 threads, `(4, 8)`, 37,120 B LDS, see the `30d6e82d` table) still runs.[^e1eb-gdn-c][^e1eb-gdn-sel][^e1eb-gdn-tune]
+`0fc943cb` adds an opt-in latency-hiding `delta_h` kernel, `gdn_prefill_delta_h_pipe_kernel<ST, BV, KPAIR>`. *(historical @ `e1ebb1f3fa6bebe8822036b12f03da6220b611a6`; at `e7dce791` the default is variant 6, see the `e7dce791` section above)* The default is unchanged: with `VLLM_RDNA_GDN_DH_PIPE` unset or `0`, the shipped `gdn_prefill_delta_h_packed_kernel` (256 threads, `(4, 8)`, 37,120 B LDS, see the `30d6e82d` table) still runs.[^e1eb-gdn-c][^e1eb-gdn-sel][^e1eb-gdn-tune]
 
 | Item | State at `e1ebb1f3` |
 |---|---|
@@ -54,7 +91,7 @@ sources:
 | ISA moves | k-slice reduction over the 8 lanes by three `__builtin_amdgcn_update_dpp` steps (quad_perm `0xB1`, `0x4E`, row_xmask `0x164`) instead of `ds_bpermute` shuffles; h update still `fdot2`; chunk staging and `v_new` stores in 16-byte pieces with the next chunk's loads issued before the current recurrence.[^e1eb-gdn-dpp][^e1eb-gdn-k] |
 | Status | Off by default. The tuning table says the current build's bitwise check, kernel timing and serve A/B are still to run; an earlier build of variants 1 and 2 was bitwise equal on 110 configurations.[^e1eb-gdn-tune] |
 
-Not checked here: VGPR count and real waves per SIMD of the new variants (the commit gives no ELF figure, and this box has no gfx1030 compiler).
+*(historical @ `e1ebb1f3`; box clang 17 counts for these variants are in the `e7dce791` section)* Not checked here: VGPR count and real waves per SIMD of the new variants (the commit gives no ELF figure, and this box has no gfx1030 compiler).
 
 ## Update at dest tip `c4a05415` (checked 2026-11-02)
 
@@ -77,12 +114,12 @@ No GDN prefill source changed from `8015ea48` to `b7402893`, so the `8015ea48` r
 | Item | State |
 |---|---|
 | Gate | `VLLM_GDN_HIP_PREFILL` now defaults **on** (`"1"`), and the flashnext recipe sets it to `1`. The HIP chain is the default prefill on RDNA2 when the ops are built.[^gdnp-30d6-gate] |
-| `delta_h` occupancy | `amdgpu_waves_per_eu(4, 8)`: 4 waves per SIMD32, 2 workgroups per CU, the most its 37120 B LDS footprint allows. `#pragma unroll 2` keeps it inside the 128-VGPR budget (source comment: 193 -> 113 VGPRs, no spill). 256 threads, `GDN_BV = 32`.[^gdnp-30d6-dh] |
+| `delta_h` occupancy | *(packed kernel; variant 0 only at `e7dce791`)* `amdgpu_waves_per_eu(4, 8)`: 4 waves per SIMD32, 2 workgroups per CU, the most its 37120 B LDS footprint allows. `#pragma unroll 2` keeps it inside the 128-VGPR budget (source comment: 193 -> 113 VGPRs, no spill). 256 threads, `GDN_BV = 32`.[^gdnp-30d6-dh] |
 | `delta_h` LDS | Each chunk's k/w `[64,128]`, u `[64,32]` and g `[64]` are staged in LDS (64*128*2*2 + 64*32*2 + 64*4 = 37120 B). v-correction, gating and h-update are fused in one pass over t (source comment: the old `float v_corr[GDN_BT]` form hit 256 VGPRs with spills; the fused form needs 55).[^gdnp-30d6-dh] |
 | `kkt` precision | gfx1030 now matches the reference's `_CAST_DOT_TO_K_DTYPE = on_gfx1x() or on_gfx10x()` (True): `beta*k` is rounded to fp16, then an fp16 x fp16 dot with fp32 accumulate via inline `v_dot2c_f32_f16`. The earlier "kkt stays pure fp32 FMA, do NOT use V_DOT2" rule is wrong at this tip.[^gdnp-30d6-kkt] |
 | `kkt` LDS | Row stride padded to `KKT_KP = K + 2` (the source says this turns a 16-way column bank conflict into 2-way). Global loads are 16 B; LDS stores stay 16-bit because 16 B stores would bring the conflict back. Still `waves_per_eu(2, 4)`, `#pragma unroll 8`.[^gdnp-30d6-kkt] |
-| `o` | `GDN_BV = 64`, 256 threads, `waves_per_eu(2, 4)`. LDS rows padded to K+2 / BT+2 halves; `s_bA` (fp16) reuses `s_k`'s slot and must not alias `s_q`. Total LDS = 16640*3 + 8448 + 256 = 58624 B (computed from the constants).[^gdnp-30d6-o] |
-| `prep`, `solve_wy`, decode | `solve_wy` and `gdn_decode` keep `waves_per_eu(2, 4)`; `prep` now has only `__launch_bounds__(PREP_THREADS)`, no `waves_per_eu`.[^gdnp-30d6-dh] |
+| `o` | *(historical @ `30d6e82dcd6e649d0421c2c20fb6813454efbdb1`; `(4, 8)` and 25,600 B dynamic LDS since `12e29405`)* `GDN_BV = 64`, 256 threads, `waves_per_eu(2, 4)`. LDS rows padded to K+2 / BT+2 halves; `s_bA` (fp16) reuses `s_k`'s slot and must not alias `s_q`. Total LDS = 16640*3 + 8448 + 256 = 58624 B (computed from the constants).[^gdnp-30d6-o] |
+| `prep`, `solve_wy`, decode | *(historical @ `30d6e82dcd6e649d0421c2c20fb6813454efbdb1` for `solve_wy`, which is `(4, 8)` since `12e29405`)* `solve_wy` and `gdn_decode` keep `waves_per_eu(2, 4)`; `prep` now has only `__launch_bounds__(PREP_THREADS)`, no `waves_per_eu`.[^gdnp-30d6-dh] |
 
 ## Historical: dest `rdna_extras` @ `1dc3bac4` (checked 2026-10-11, superseded at `30d6e82d`)
 
@@ -195,3 +232,10 @@ Tests only, no `csrc/rocm` change. `test_gdn_prefill_kkt_rdna2.py` is now skippe
 [^e1eb-gdn-dpp]: `gdn_ksum_dpp` @ `e1ebb1f3`: https://github.com/opengfx1030/vllm-rdna/blob/e1ebb1f3fa6bebe8822036b12f03da6220b611a6/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L335-L349
 [^e1eb-gdn-sel]: `VLLM_RDNA_GDN_DH_PIPE` selection and `GDN_PREFILL_PIPE` launch @ `e1ebb1f3`: https://github.com/opengfx1030/vllm-rdna/blob/e1ebb1f3fa6bebe8822036b12f03da6220b611a6/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L745-L790
 [^e1eb-gdn-tune]: `VLLM_RDNA_GDN_DH_PIPE` row in `docs/rdna2/tuning.md` @ `e1ebb1f3`: https://github.com/opengfx1030/vllm-rdna/blob/e1ebb1f3fa6bebe8822036b12f03da6220b611a6/docs/rdna2/tuning.md#L414
+[^e7g-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) (#269), committed 2026-12-07 02:07 Europe/Paris; GDN prefill changes in [`12e29405fa256ea4ee0d4d68ae56c86e922ec20d`](https://github.com/opengfx1030/vllm-rdna/commit/12e29405fa256ea4ee0d4d68ae56c86e922ec20d) (#267) and `e7dce791` (#269); range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5).
+[^e7g-box]: Box device-only compile, clang 17.0.6, of the five `gdn_prefill_*_rdna2.cu` files and `mono_gdn_rdna2.cu` at `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5` and `315fcb7045283f8be0ee1697e64d4ca18f971042` (plus `gdn_prefill_o_rdna2.cu` at `12e29405`), `-Rpass-analysis=kernel-resource-usage`; full harness in [gemm-moe/w8a8-w8a16-w4a8-gemm.md](../gemm-moe/w8a8-w8a16-w4a8-gemm.md#sources) (`e7-box`). Dynamic LDS is from the host `kSmem` / `GDN_LDS_TOTAL_BYTES` expressions.
+[^e7g-dh]: `csrc/rocm/gdn_prefill_delta_h_rdna2.cu` @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`: [`gdn_ksum_dpp` L365-L375](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L365-L375), [packed L98-L100](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L98-L100), [pipe L406-L408](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L406-L408), [pipe32 L688-L695](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L688-L695), constants [L49-L53](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L49-L53).
+[^e7g-sel]: `VLLM_RDNA_GDN_DH_PIPE` read, alignment fallback and variant → template map @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`: [L1062-L1130](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L1062-L1130) (`int variant = 6` L1075), in-place launcher [L1229-L1290](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_delta_h_rdna2.cu#L1229-L1290) (`int variant = 6` L1233). At `315fcb70`, `int variant = 0` (L756); at `12e29405`, `int variant = 1` (L757).
+[^e7g-o]: `csrc/rocm/gdn_prefill_o_rdna2.cu` @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`: [kernel L271-L272](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_o_rdna2.cu#L271-L272), [LDS layout L90-L100](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_o_rdna2.cu#L90-L100), [dynamic launch L643-L660](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_o_rdna2.cu#L643-L660) ("GDN_LDS_TOTAL_BYTES (25600)"); at `315fcb70` the same comment reads "GDN_LDS_TOTAL_BYTES (61696)" ([L630](https://github.com/opengfx1030/vllm-rdna/blob/315fcb7045283f8be0ee1697e64d4ca18f971042/csrc/rocm/gdn_prefill_o_rdna2.cu#L630)). Other kernels: [solve_wy L151 / fused L492](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_solve_wy_rdna2.cu#L151-L152), [kkt L51, L81-L82](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_kkt_rdna2.cu#L81-L82), [prep L137 / conv_prep L386](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/csrc/rocm/gdn_prefill_prep_rdna2.cu#L386).
+[^e7g-pr267]: Commit message of [`12e29405fa256ea4ee0d4d68ae56c86e922ec20d`](https://github.com/opengfx1030/vllm-rdna/commit/12e29405fa256ea4ee0d4d68ae56c86e922ec20d) (#267), W6: "gdn_prefill_o_rdna2 (K=64 LDS tiling to 25.6 KiB for 2 WG/CU, 125 VGPR, lower-tri Dot 3, …)"; "gdn_prefill_solve_wy_rdna2 (96 VGPR, block-lower-tri Phase 2, …)"; kkt "160 threads (5 warps) mapped strictly to the 136 lower-triangular + diagonal 4x4 tiles". The message does not name the compiler.
+[^e7g-py]: [vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py) @ `e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`: fused kkt+solve_wy [L417-L420](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L417-L420), in-place delta_h [L432-L439](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L432-L439), `VLLM_GDN_HIP_PREFILL` [L484](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L484), gated norm quant [L2133-L2141](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L2133-L2141), conv_prep [L3119-L3130](https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py#L3119-L3130).
