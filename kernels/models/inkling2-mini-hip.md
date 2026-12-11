@@ -1,6 +1,6 @@
 ---
 title: "Inkling-2-Mini HIP kernels on gfx1030 — tip `00f106c5`"
-updated: 2026-12-02
+updated: 2026-12-07
 sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a
   - https://github.com/opengfx1030/vllm-rdna/pull/252
@@ -109,9 +109,14 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/models/inkling2_loop/amd/hi2.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/models/inkling2_loop/amd/loader.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/vllm/model_executor/layers/quantization/hi2.py
+  - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
 ---
 
 # Inkling-2-Mini HIP kernels on gfx1030 — tip `00f106c5`
+
+## Update @ `e7dce791`: HI2 v5.0 (`hi2v5_*`) kernels added for Qwen4-35B-A3B (#265) (2026-12-07)
+
+`hi2_rdna2.cu` gains the HI2 v5.0 A8 kernels: transform, dense decode / prefill GEMM, int8row lookup, gate sigmoid, and MoE direct split-K. The v4 kernels described on this page keep their counts. The v5 page is [quant/hi2-v5.md](../quant/hi2-v5.md).[^e7h2-tip]
 
 Native HIP serving kernels for Inkling-2-Mini (`inkling2_loop`) on dest `rdna_extras`, read at tip [`00f106c5`](https://github.com/opengfx1030/vllm-rdna/commit/00f106c5b035bd6d562267bfee9e4ac020b7055d) (2026-11-23 03:44 Paris, merge of PR #196). Previous watched tip: `1e1cac53`.[^tip][^cmp] Glue section updated at `f22c794a` (2026-11-24).[^tip3] DSpark draft-attention section updated at `ba9b43bc` (2026-11-24).[^tip4] Attention decode, MoE decode tiles, glue, DSpark GEMM/argmax and env gates updated at `ea8aa241` (2026-11-25), see [Update @ `ea8aa241`](#update--ea8aa241-tp1-gqa-fused-decode-nvfp4-tile-variant-attn_res_sconv-loopcd-2026-11-25).[^e5-tip] Glue and NVFP4 decode tiles updated again at `93c59de2` (2026-11-25), see [Update @ `93c59de2`](#update--93c59de2-fused-msg_gate_down_mix-nvfp4-tail-tiles-offload-prefetch-2026-11-25).[^t9-tip] Back to the [models index](README.md).
 
@@ -631,3 +636,4 @@ Dest moved `1f74ef02` → `8b61c6ae` (#252 `0b3cc2e3`, #253).[^8b6-tip] `1f74ef0
 [^8b6-envfused]: [vllm/model_executor/layers/quantization/hi2_moe.py:509-513](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2_moe.py#L509-L513).
 [^8b6-cta]: `kCtaMaxExperts` [moe_prefill_bm_rdna2.cu:58-62](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L58-L62), kernel [L784-L860](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L784-L860), check [L880-L882](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/csrc/rocm/moe_prefill_bm_rdna2.cu#L880-L882).
 [^8b6-gate]: [vllm/model_executor/layers/quantization/hi2.py:117-139](https://github.com/opengfx1030/vllm-rdna/blob/8b61c6ae7a45d92923f5b7b37588fa3f0e6bc41a/vllm/model_executor/layers/quantization/hi2.py#L117-L139).
+[^e7h2-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5); HI2 v5 added by [`ef865a0f71d09d531322634aff742692a9848ccd`](https://github.com/opengfx1030/vllm-rdna/commit/ef865a0f71d09d531322634aff742692a9848ccd) (#265).
