@@ -1,6 +1,6 @@
 ---
 title: "RDNA2 MoE expert offload and Q32 fixed-point accumulation (W4A16) — silicon lock"
-updated: 2026-10-29
+updated: 2026-11-30
 sources:
   - https://github.com/opengfx1030/vllm-rdna/compare/8015ea485b7f6c0298d8f98ce6e824ce1c444c45...b74028935393d1e21f73f80f65f506c9ea4639af
   - https://github.com/opengfx1030/vllm-rdna/commit/2436df23358ef8b9397076c0663707ec3dce69bf
@@ -19,10 +19,53 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/kernels/linear/mixed_precision/rdna2_w4a16.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py
   - https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py
+  - https://github.com/opengfx1030/vllm-rdna/commit/ce6a7fd312265a3b9a513c1645390ff60d02e9f5
+  - https://github.com/opengfx1030/vllm-rdna/compare/b473bbad84b8a6658a2884828ca1b1cb5738c00d...ce6a7fd312265a3b9a513c1645390ff60d02e9f5
+  - https://github.com/opengfx1030/vllm-rdna/pull/247
+  - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/csrc/rocm/moe_w4a8_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py
+  - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env
+  - https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/experts/rdna2_w4a16_moe.py
 ---
 # RDNA2 MoE expert offload and Q32 fixed-point accumulation (W4A16)
 
 Read at dest `rdna_extras` tip `b7402893` (`b74028935393d1e21f73f80f65f506c9ea4639af`, merge of PR #147, read 2026-10-29). The range brought PR #146 "graph-safe RDNA2 MoE expert offloading" (`2436df23`, merged `68ec88ec`) and PR #147 (opt-in native expert-copy submission `bc851975`, slot-map update `37360d81`).[^c-2436][^c-bc85][^c-b740] Kernel tiles, `__launch_bounds__` and DOT are **unchanged**: the new work is a third epilogue mode (Q32 integer atomics) and a host-side copy planner. The MonoKernel K2 split for offload is on [../persistent/monokernel-gfx1030-dest.md](../persistent/monokernel-gfx1030-dest.md#update-at-dest-rdna_extras--b7402893-checked-2026-10-29). No tok/s here.
+
+## Update @ dest `rdna_extras` `ce6a7fd3`: W4A8 cached-expert prefill, ping-pong H2D, fp32 caller accumulator (#247) (2026-11-30)
+
+Dest `b473bbad` → `ce6a7fd3`.[^ce6o-tip]
+
+**Silicon: no device-code change.** PR #247's `archdiff.sh` reports 44/44 `moe_w4a8_rdna2.cu` device functions identical on gfx1030 / gfx1100 / gfx1200. The `dispatch_kernel<float>` instantiation already existed (the `fp32_accum` scratch path). The diff is host-side only:
+- an fp32, contiguous `c` is now accepted as a caller-owned accumulator and launched straight into the float kernel, with no scratch and no cast;
+- an fp32 `c` on an ineligible shape now raises `TORCH_CHECK` instead of the silent fallback.
+
+PR-quoted ROCm 7.14 ranges: `moe_w4a8_gemm_kernel_v2` 66–170 VGPR, 32–128 B LDS; `moe_w4a8_gemm_kernel` 57–168 VGPR, 260–2,080 B LDS; 0 spills. These are unchanged by construction. Inner loops stay `sdot4`.[^ce6o-pr247][^ce6o-host]
+
+**Host path (Python).**
+- `_apply_cached_moe` now routes cached-expert prefill with ≥ `W4A8_MOE_MIN_TOKENS` (512) tokens to `_apply_cached_moe_w4a8` when `VLLM_RDNA2_W4A8_SDOT4=1`. `resolve_w4a8_moe` runs at load and is hard-off under resident MoE.
+- Below 512 tokens, the W4A16 Q32 path above still runs.
+- The `--monokernel` refusal of W4A8 + expert cache is removed.[^ce6o-wna][^ce6o-minmoe]
+
+The W4A8 path accumulates the down-GEMM in one of two ways:
+- **Default:** a fp32 `[tokens, H]` buffer across passes, copied to fp16 once.
+- **`VLLM_RDNA2_MOE_DETERMINISTIC`, single K-block shapes:** an fp16 `[tokens·top_k, H]` row buffer plus `moe_sum`.
+
+[^ce6o-wna]
+
+**Ping-pong H2D.** The expert cache splits demanded experts into half-slot chunks aligned to banks 0/1 (`plan_pingpong_chunks`). It uploads the slot map for chunk `i+1` from pinned host memory on the copy stream while chunk `i` computes. The two streams are ordered with HIP events (`_bank_copy_events` / `_bank_done_events`). One host `synchronize` per step fences the previous upload.[^ce6o-ec][^ce6o-pp]
+
+**Default-on vs opt-in.**
+- **Default-on:** `VLLM_RDNA_EXPERT_CACHE_PINGPONG`, raw `os.environ`, default `"1"`. It is new and covers the **W4A16 Q32 cached path too** (x ≥ 64 rows, > 1 pass, ≥ 16 slots), not just W4A8. It reaches anyone already running `--monokernel` expert cache. The int64 Q32 sum does not depend on order, so the W4A16 result should not change (static read).
+- **Opt-in:** the W4A8 cached prefill itself (`W4A8=1` in `flashnext-tp2-w8a8-offload-rust` only).[^ce6o-pp][^ce6o-recipe]
+
+**`MAXBAT=4096`.** The value is unchanged from `b473bbad` (that recipe already set it); only the comment changed. Arithmetic for the buffers it bounds, at 4,096 tokens, top_k 10 and H 2,560 (the figures in the existing Q32 comment):
+- fp32 accumulator = 4096 × 2560 × 4 B = 40 MiB;
+- deterministic row buffer = 4096 × 10 × 2560 × 2 B = 200 MiB.
+
+`w1_out` / `act_out` scale with the per-rank `N`, which was not checked.[^ce6o-wna][^ce6o-recipe]
+
+**EP (#232).** Not touched. The W4A8 cached path uses the same `local_ids` / `expert_map` remap with `ignore_invalid_experts=True`.[^ce6o-wna]
 
 ## Q32 fixed-point epilogue (new third mode)
 
@@ -82,3 +125,12 @@ Read at dest `rdna_extras` tip `b7402893` (`b74028935393d1e21f73f80f65f506c9ea46
 [^ec-py-opt]: [rdna_expert_cache.py:77](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L77) @ b74028935393d1e21f73f80f65f506c9ea4639af.
 [^ec-py-native]: [rdna_expert_cache.py:133–148](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L133-L148) @ b74028935393d1e21f73f80f65f506c9ea4639af.
 [^ec-py-gate]: [rdna_expert_cache.py:35–72](https://github.com/opengfx1030/vllm-rdna/blob/b74028935393d1e21f73f80f65f506c9ea4639af/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L35-L72) @ b74028935393d1e21f73f80f65f506c9ea4639af.
+[^ce6o-tip]: opengfx1030/vllm-rdna `rdna_extras` head [`ce6a7fd3`](https://github.com/opengfx1030/vllm-rdna/commit/ce6a7fd312265a3b9a513c1645390ff60d02e9f5), "perf(rdna2): accelerate TP=2 offloaded MoE prefill with W4A8 ping-pong and MAXBAT=4096 (#247)", committed 2026-11-30 13:08 Europe/Paris; range [`b473bbad...ce6a7fd3`](https://github.com/opengfx1030/vllm-rdna/compare/b473bbad84b8a6658a2884828ca1b1cb5738c00d...ce6a7fd312265a3b9a513c1645390ff60d02e9f5) (2 commits: [`abd24788`](https://github.com/opengfx1030/vllm-rdna/commit/abd24788838f051f482f78431a98d097fe2bb607) #243, 12:45 Paris; `ce6a7fd3` #247). Read 2026-11-30 ~13:50 Paris (`git fetch`). No compile on the box: VGPR/SGPR/LDS counts are quoted from the PR bodies (authors' ROCm **7.14.0** ELF notes); occupancy lines are arithmetic.
+[^ce6o-pr247]: PR [#247](https://github.com/opengfx1030/vllm-rdna/pull/247) body, "Kernel ISA" table (`NT_AMDGPU_METADATA`, gfx1030 Wave32, ROCm 7.14.0) and `archdiff.sh` result; merged as `ce6a7fd3`.
+[^ce6o-host]: `moe_w4a8_gemm_rdna2` fp32-`c` eligibility, `TORCH_CHECK` and `dispatch_kernel<float>` @ `ce6a7fd3`: [csrc/rocm/moe_w4a8_rdna2.cu:768-810](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/csrc/rocm/moe_w4a8_rdna2.cu#L768-L810), [csrc/rocm/moe_w4a8_rdna2.cu:876-890](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/csrc/rocm/moe_w4a8_rdna2.cu#L876-L890).
+[^ce6o-wna]: `_apply_cached_moe_w4a8` and `_apply_cached_moe` @ `ce6a7fd3`: [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:388-520](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L388-L520), [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:530-620](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L530-L620); `resolve_w4a8_moe` at load [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:214](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L214).
+[^ce6o-minmoe]: `W4A8_MOE_MIN_TOKENS = 512` @ `ce6a7fd3`: [vllm/model_executor/layers/fused_moe/experts/rdna2_w4a16_moe.py:47](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/experts/rdna2_w4a16_moe.py#L47).
+[^ce6o-ec]: `plan_pingpong_chunks`, `_ensure_pingpong_state`, `begin_pingpong`, `end_pingpong` @ `ce6a7fd3`: [vllm/model_executor/layers/fused_moe/rdna_expert_cache.py:499-544](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L499-L544), [vllm/model_executor/layers/fused_moe/rdna_expert_cache.py:652-690](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L652-L690), [vllm/model_executor/layers/fused_moe/rdna_expert_cache.py:770-800](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/fused_moe/rdna_expert_cache.py#L770-L800).
+[^ce6o-pp]: `_run_pingpong_passes` and `VLLM_RDNA_EXPERT_CACHE_PINGPONG` default `"1"` @ `ce6a7fd3`: [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:353-386](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L353-L386), [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:500-506](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L500-L506), [vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py:575-580](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/vllm/model_executor/layers/quantization/compressed_tensors/compressed_tensors_moe/compressed_tensors_moe_wna16_rdna2.py#L575-L580).
+[^ce6o-recipe]: [tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env:8-35](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env#L8-L35), [tools/rdna/serve_rdna.sh:298-299](https://github.com/opengfx1030/vllm-rdna/blob/ce6a7fd312265a3b9a513c1645390ff60d02e9f5/tools/rdna/serve_rdna.sh#L298-L299) @ `ce6a7fd3`; base [`b473bbad` offload env](https://github.com/opengfx1030/vllm-rdna/blob/b473bbad84b8a6658a2884828ca1b1cb5738c00d/tools/rdna/recipes/flashnext-tp2-w8a8-offload-rust.env#L25-L32).
+
