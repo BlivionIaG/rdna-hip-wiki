@@ -28,7 +28,7 @@ hix2 is Blivion's own engine, **not** the vLLM `rdna_extras` port and not a hipp
 - **Real compiler numbers exist and are the primary ones.** No `.hsaco`/`.co` is committed. The CI `isa-audit-matrix (gfx1030)` job printed VGPR / SGPR / LDS / scratch / waves-per-SIMD for **all 163 `__global__` kernels** from code objects built by `rocm/dev-ubuntu-24.04:7.2.4` clang.[^hx-ci] Its head `5309d309` has no diff against `738fdd2e` in `kernels/`, `build.zig`, `Dockerfile`. Every VGPR / SGPR / LDS / scratch / w/SIMD value below without a `c17` label comes from that job; WG/WGP is derived from it.
 - **README "0 B register scratch" holds at 7.2.4** for 163 / 163 gfx1030 kernels, with two limits (below): the gate reads only `private_segment_fixed_size`, and spill counts are not gated.
 - **Megakernels** (Inkling-2, Qwen4): 256-thread WGs, 8 waves, **4 WG/WGP** (9 waves/SIMD from VGPR 104 / 109), grid = KFD CU count (72 on V620), grid-wide ticket barrier with no timeout. Co-residency is assumed, not enforced.
-- **No HI2 v6 anywhere in hix2.** HI2 v5 (`HI2BLOB2`) is supported; a `format_version` string `"6.0"` falls through to the v4.1 branch (below).
+- **No HI2 v6 anywhere in hix2** *(historical @ `738fdd2e`; v6.0/v6.1 landed later, see the update under [HI2 support](#hi2-support))*. HI2 v5 (`HI2BLOB2`) is supported; a `format_version` string `"6.0"` falls through to the v4.1 branch (below).
 - **README on `bc805286` leads with numbers from open PR #64**, a branch that rewrites `qwen4_megakernel.hip`. Those kernels are not what this page audited.[^hx-pr64]
 
 ## Inventory: language, format, build
@@ -109,6 +109,8 @@ Mechanism (single process, peer BAR): `TpGroup` maps each rank's staging and fla
 - No measured P2P bandwidth or latency is claimed on this page.
 
 ## HI2 support
+
+> **Update 2026-12-11 (not re-read here):** the v6 claims on this page are at `738fdd2e` and are superseded on hix2 `main`. [hix2#75](https://github.com/BlivionIaG/hix2/pull/75) (merge [`e366d6c5`](https://github.com/BlivionIaG/hix2/commit/e366d6c5f8504f07f2d1a436ffee1edcd16a42f6), 2026-12-09 12:58 Paris) adds HI2 v6.0 (spec, strict version parser, loader/FP64 oracle, Wave32 RDNA2/RDNA3 kernels); [hix2#94](https://github.com/BlivionIaG/hix2/pull/94) (merge [`20131ec8`](https://github.com/BlivionIaG/hix2/commit/20131ec837321275c260953aaba7a3cf5c88eddd), 2026-12-10 11:01 Paris) adds HI2 v6.1 optional per-(row, blk_k) FP16 block scales.
 
 - **v5: yes.** Qwen4 uses `HI2 v5.0` / `HI2BLOB2` (`src/loader/hi2_v5.zig`, `R_GROUP=64` K-first repack, signed-int8 Lloyd-Max codebooks per ARCHITECTURE); kernels `hi2_v5.hip` (6 kernels, `v5_gemv_a8`, `v5_gemm_a8`, `v5_gemm_a8_splitk`, `v5_fwht_quant_i8`, `v5_unrot_out_128`, `v5_splitk_reduce`) and `hi2_prefill_a8.hip` (`moe_prefill_a8_v8`: 188 VGPR, 5 w/SIMD, 5 WG/WGP, sdot4). Inkling-2 uses `HI2 v4.1` (`HI2BLOB1`).[^hx-v5]
 - **v6: none.** No `hi2_v6`, `u24`, trellis or `format_version 6` in source, docs, tests or loaders at `738fdd2e`. Contrast: the vllm-rdna `rdna_extras` HI2 v6 work (#270, `hi2_v6_rdna2.cu`) is a separate tree.
