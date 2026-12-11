@@ -25,7 +25,7 @@ waves/EU = min(
 
 Does **not** change extras HIP or tickets. No tok/s. Do not restate the FA pin.
 
-Companions: [vgpr-occupancy.md](vgpr-occupancy.md), [lds-occupancy.md](../lds-and-tiles/lds-occupancy.md), [barrier-occupancy.md](barrier-occupancy.md), [wg-size-occupancy.md](wg-size-occupancy.md), [wave-size-occupancy.md](wave-size-occupancy.md), [wgp-cu-mode-occupancy.md](wgp-cu-mode-occupancy.md), [sgpr-occupancy.md](sgpr-occupancy.md), [scratch-occupancy.md](scratch-occupancy.md), [icache-occupancy.md](icache-occupancy.md), [kcache-occupancy.md](kcache-occupancy.md), [l0-gl1-occupancy.md](l0-gl1-occupancy.md), [l2-occupancy.md](l2-occupancy.md), [infinity-cache-occupancy.md](infinity-cache-occupancy.md), [hard-clause-occupancy.md](hard-clause-occupancy.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [exec-divergence-occupancy.md](exec-divergence-occupancy.md), [trans-occupancy.md](trans-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md), [wave-priority-occupancy.md](wave-priority-occupancy.md), [atomic-occupancy.md](atomic-occupancy.md), [dpp-crosslane-occupancy.md](dpp-crosslane-occupancy.md), [hazard-occupancy.md](hazard-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md), [occupancy-dump.md](occupancy-dump.md), [hip-craft.md](../hip-craft/hip-craft.md) §1.3 / §6, [fa-occupancy.md](../attention/fa-occupancy.md), [architecture.md](../arch-and-memory/architecture.md) § occupancy.
+Companions: [vgpr-occupancy.md](vgpr-occupancy.md), [lds-occupancy.md](../lds-and-tiles/lds-occupancy.md), [barrier-occupancy.md](barrier-occupancy.md), [wg-size-occupancy.md](wg-size-occupancy.md), [wave-size-occupancy.md](wave-size-occupancy.md), [wgp-cu-mode-occupancy.md](wgp-cu-mode-occupancy.md), [sgpr-occupancy.md](sgpr-occupancy.md), [scratch-occupancy.md](scratch-occupancy.md), [icache-occupancy.md](icache-occupancy.md), [kcache-occupancy.md](kcache-occupancy.md), [l0-gl1-occupancy.md](l0-gl1-occupancy.md), [l2-occupancy.md](l2-occupancy.md), [infinity-cache-occupancy.md](infinity-cache-occupancy.md), [hard-clause-occupancy.md](hard-clause-occupancy.md), [waitcnt-occupancy.md](waitcnt-occupancy.md), [exec-divergence-occupancy.md](exec-divergence-occupancy.md), [trans-occupancy.md](trans-occupancy.md), [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md), [wave-priority-occupancy.md](wave-priority-occupancy.md), [atomic-occupancy.md](atomic-occupancy.md), [dpp-crosslane-occupancy.md](dpp-crosslane-occupancy.md), [hazard-occupancy.md](hazard-occupancy.md), [salu-occupancy.md](salu-occupancy.md), [lds-dma-occupancy.md](lds-dma-occupancy.md), [spi-ace-occupancy.md](spi-ace-occupancy.md), [occupancy-dump.md](occupancy-dump.md), [hip-craft.md](../hip-craft/hip-craft.md) §1.3 / §6, [fa-occupancy.md](../attention/fa-occupancy.md), [architecture.md](../arch-and-memory/architecture.md) § occupancy.
 
 ## Take / Leave
 
@@ -48,11 +48,14 @@ Companions: [vgpr-occupancy.md](vgpr-occupancy.md), [lds-occupancy.md](../lds-an
 | **Leave** | Do not put waitcnt / scoreboard depth into the theoretical min — memory-wait parks are effective occupancy only ([waitcnt-occupancy.md](waitcnt-occupancy.md)). |
 | **Leave** | Do not put EXEC / active-lane density into the theoretical min — lane-idle NOPs are effective utilization only ([exec-divergence-occupancy.md](exec-divergence-occupancy.md)). |
 | **Leave** | Do not put transcendental / SFU rate into the theoretical min — TRANS throughput starve is effective occupancy only ([trans-occupancy.md](trans-occupancy.md)). |
+| **Leave** | Do not put packed-DOT / VALU dependency-chain shape (accumulator count, 5-cycle exposed latency) into the theoretical min — it sets how many *ready* waves keep the SIMD issuing, inside held slots ([dot-issue-occupancy.md](dot-issue-occupancy.md)). |
 | **Leave** | Do not put VGPR/SGPR operand-bank conflicts into the theoretical min — extra operand-read cycles inside a filled slot; LLVM ≥ 13 does not model them ([vgpr-bank-occupancy.md](vgpr-bank-occupancy.md)). |
 | **Leave** | Do not put wave priority (`S_SETPRIO`) or `S_SLEEP` time into the theoretical min — arbiter bias / voluntary park inside a reserved slot ([wave-priority-occupancy.md](wave-priority-occupancy.md)). |
 | **Leave** | Do not put atomics / CAS retries into the theoretical min — gfx1030 global fp `atomicAdd` is a CAS loop of `vmcnt(0)` parks inside a held slot ([atomic-occupancy.md](atomic-occupancy.md)). |
 | **Leave** | Do not put cross-lane ops into the theoretical min or `--lds=` — DPP/permlane are VALU; `ds_bpermute`/`__shfl*` use the LDS pipe with **0** LDS bytes (`lgkmcnt` parks only); `wave_reduce_*` is a serial readlane loop ([dpp-crosslane-occupancy.md](dpp-crosslane-occupancy.md)). |
 | **Leave** | Do not put hazard padding (`s_nop` / `s_waitcnt_depctr` / `vscnt null`) into the min. gfx1030 compiler output has none; it only appears in gfx101x/gfx1013 builds or copied inline asm ([hazard-occupancy.md](hazard-occupancy.md)). |
+| **Leave** | Do not count VMEM-to-LDS (`lds`-bit) loads as a limiter or subtract them from `--lds=`. They lower `vgpr_count` for in-flight prefetch and add one `M0` SALU write per load; LDS bytes are unchanged ([lds-dma-occupancy.md](lds-dma-occupancy.md)). |
+| **Leave** | Do not put SALU issue / scalar-pipe density into the theoretical min — shared SALU contention lowers effective util inside a held slot ([salu-occupancy.md](salu-occupancy.md)). |
 | **Leave** | Do not put SPI/ACE / launch-rate into the theoretical min — lack of work and refill drain are measured-only ([spi-ace-occupancy.md](spi-ace-occupancy.md)). |
 | **Leave** | Do not maximize occupancy as a goal. ALU-bound kernels want utilization, not more waves; memory-bound kernels can thrash IC/L2 if you over-fill ([GPUOpen Occupancy explained](https://gpuopen.com/learn/occupancy-explained/)). [^gpuopen-occupancy] |
 | **Leave** | Do not open a ticket / retip extras for this fold. |
@@ -66,9 +69,10 @@ flowchart TB
   FV --> MIN(("min"))
   FS --> MIN
   FW --> MIN
+  D["packed DOT / VALU dependency chain<br/>(ready waves × accumulators vs 5-cycle latency)"] -. "effective only" .-> M
   MIN --> T["theoretical waves/EU (EU = SIMD32)"]
   T --> M["measured occupancy ≤ theory"]
-  X["scratch, I$, K$, L0/GL1/L2/IC, waitcnt, clauses,<br/>EXEC, TRANS, banks, priority, atomics,<br/>cross-lane, hazards, SPI/ACE fill"] -. "effective occupancy only,<br/>not in the min" .-> M
+  X["scratch, I$, K$, L0/GL1/L2/IC, waitcnt, clauses,<br/>EXEC, TRANS, banks, priority, atomics,<br/>cross-lane, hazards, SALU, SPI/ACE fill"] -. "effective occupancy only,<br/>not in the min" .-> M
 ```
 
 *Diagram: The fold this page describes: three LLVM terms feed the min; everything on the "out of min" rows of §1 only lowers measured or effective occupancy.*[^llvm-calc-occupancy][^llvm-baseinfo]
@@ -92,11 +96,14 @@ flowchart TB
 | *(out of min)* Waitcnt / scoreboard | [waitcnt-occupancy.md](waitcnt-occupancy.md) | not a PIX MaxWaves row; `s_waitcnt` park / weaker latency hiding while VGPR∩LDS looks full |
 | *(out of min)* EXEC / lane divergence | [exec-divergence-occupancy.md](exec-divergence-occupancy.md) | not a PIX MaxWaves row; inactive lanes NOP / weak SIMD util while VGPR∩LDS looks full |
 | *(out of min)* Transcendental / SFU | [trans-occupancy.md](trans-occupancy.md) | not a PIX MaxWaves row; ¼-rate / 8-wide TRANS starve while VGPR∩LDS looks full |
+| *(out of min)* Packed DOT / VALU dependency chain | [dot-issue-occupancy.md](dot-issue-occupancy.md) | not a PIX MaxWaves row; 1 VALU/cycle/SIMD + 5 exposed → one accumulator per wave needs ~5 ready waves; ALU-saturated beyond that |
 | *(out of min)* VGPR / SGPR operand banks | [vgpr-bank-occupancy.md](vgpr-bank-occupancy.md) | not a PIX MaxWaves row; `vN mod 4` / SGPR-pair bank collision → extra operand-read cycle; no compiler pass since LLVM 13 |
 | *(out of min)* Wave priority / sleep | [wave-priority-occupancy.md](wave-priority-occupancy.md) | not a PIX MaxWaves row; `S_SETPRIO` biases arbiter (`{SPI+USER prio, age}`), `S_SLEEP` parks ~64·N clocks; slot stays reserved |
 | *(out of min)* Atomics / CAS loops | [atomic-occupancy.md](atomic-occupancy.md) | not a PIX MaxWaves row; no global FP add on gfx1030 → `global_atomic_cmpswap` loop, trips ≥ same-address lanes; LDS `ds_add_f32` native |
 | *(out of min)* Cross-lane (DPP / permlane / bpermute) | [dpp-crosslane-occupancy.md](dpp-crosslane-occupancy.md) | not a PIX MaxWaves row; `ds_bpermute` allocates no LDS but parks on `lgkmcnt`; DPP/permlane VALU; `wave_reduce_*` = readlane loop on clang 22 |
 | *(out of min)* Software hazard waitstates | [hazard-occupancy.md](hazard-occupancy.md) | empty on gfx1030 (HW interlocks, no gfx101x hazard features; probe 0 `s_nop`/`depctr`); gfx1013/gfx101x builds pay `depctr_vm_vsrc(0)` / `vscnt null` parks |
+| *(out of min)* VMEM-to-LDS direct loads | [lds-dma-occupancy.md](lds-dma-occupancy.md) | not a PIX MaxWaves row; input to the VGPR term (no destination VGPR), dword-only on gfx1030, one `M0` write per load, `vmcnt` + barrier before use |
+| *(out of min)* SALU / scalar issue | [salu-occupancy.md](salu-occupancy.md) | not a PIX MaxWaves row; shared SALU (~1/CU) busy with CF / EXEC / s_mov / post-SMEM work while VGPR∩LDS looks full; do not import HIP CDNA 5-issue |
 | *(out of min)* SPI / ACE / grid fill | [spi-ace-occupancy.md](spi-ace-occupancy.md) | not a PIX MaxWaves row; lack of work / launch-rate → measured < theory |
 
 `getMaxWorkGroupsPerCU` (AMDGPUBaseInfo.cpp) already packs **wave slots + barriers**:[^llvm-baseinfo]
