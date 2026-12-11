@@ -19,6 +19,7 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/b473bbad84b8a6658a2884828ca1b1cb5738c00d
   - https://github.com/opengfx1030/vllm-rdna/commit/ce6a7fd312265a3b9a513c1645390ff60d02e9f5
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
+  - https://github.com/opengfx1030/vllm-rdna/blob/a63a6b0010fd4e761fb14393e32d3491f4a1460b/csrc/rocm/skinny_gemms.cu
 updated: 2026-12-07
 ---
 # GEMM and MoE
@@ -35,6 +36,8 @@ Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. Back to
 | [rdna2-moe-offload-q32.md](rdna2-moe-offload-q32.md) | unchanged `fdot2`; new Q32 int64 epilogue | MoE expert offload (graph-safe passes, one rounding), deterministic dense W4A16 opt-in, native expert-cache copy opt-in @ `b7402893` [^c-b740-moe] W4A8 cached-expert prefill (opt-in, ≥ 512 tok, fp32 caller accumulator) and **default-on** ping-pong H2D (`VLLM_RDNA_EXPERT_CACHE_PINGPONG=1`, W4A16 Q32 path too); no device-code change @ `ce6a7fd3`. [^c-ce6a7fd3] |
 | [gguf-plugin-moe.md](gguf-plugin-moe.md) | out-of-tree GGUF MMQ `moe_q*` (plugin fork, ROCm tile 64×128, 8 warps) | `qwen4exp_gguf` load format; image builds plugin fork for gfx1030 only; 3 kernel defects fixed/worked around @ `b56907c4` [^c-b569-gguf] |
 | [../quant/fitq.md](../quant/fitq.md) | FITQ EP MoE: own `sdot4` A8 GEMMs (split-K decode M ≤ 24, `gemm_a8<BM>`, BM32×BN128×BK128 prefill M ≥ 896), **not** `moe_q_gemm`; reuses `moe_align_block_size` + HI2 `moe_prefill_cta_rdna2` | New @ `b71ef50a` (#261), selected only by a `.fitq` checkpoint [^c-b71ef50a] |
+| [skinny-gemm.md](skinny-gemm.md) | no MFMA; gemv_f16 decode @ `3b59ee16`; MoE int4 `fdot2` @ `5c3c0c6f`; resident MoE @ `e1315629` | gfx1030 dense decode = gemv; resident MoE opt-in M=1..4; `wvSplitKrc_` `(1,1)` n/a on gfx1030 [^c-3b59ee16][^c-5c3c0c6f][^c-e1315629][^wvsplitkrc-na] |
+| [rdna2-moe-offload-q32.md](rdna2-moe-offload-q32.md) | unchanged `fdot2`; new Q32 int64 epilogue | MoE expert offload (graph-safe passes, one rounding), deterministic dense W4A16 opt-in, native expert-cache copy opt-in @ `b7402893` [^c-b740-moe] |
 
 ## MoE dispatch on gfx1030 (W4A16 / W4A8)
 
@@ -83,3 +86,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-ce6a7fd3]: opengfx1030/vllm-rdna `rdna_extras` head [`ce6a7fd3`](https://github.com/opengfx1030/vllm-rdna/commit/ce6a7fd312265a3b9a513c1645390ff60d02e9f5) (2026-11-30 13:08 Paris, #247; #243 merged as `abd24788` at 12:45); range [`b473bbad...ce6a7fd3`](https://github.com/opengfx1030/vllm-rdna/compare/b473bbad84b8a6658a2884828ca1b1cb5738c00d...ce6a7fd312265a3b9a513c1645390ff60d02e9f5) (2 commits). Launch bounds, LDS arithmetic, PR-quoted ROCm 7.14.0 VGPR counts and per-line permalinks are on the linked pages.
 [^c-b71ef50a]: opengfx1030/vllm-rdna `rdna_extras` head [`b71ef50a`](https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af) (squash of #261, 2026-12-03 12:09 Paris); range [`01ff11c8...b71ef50a`](https://github.com/opengfx1030/vllm-rdna/compare/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0...b71ef50a066e479418fb64b106e26174e2f067af).
 [^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
+[^wvsplitkrc-na]: dest `csrc/rocm/skinny_gemms.cu` @ `a63a6b0010fd4e761fb14393e32d3491f4a1460b`: L1364 `#if defined(__gfx950__)`, L1368-L1369 `amdgpu_waves_per_eu(1, 1)` on `wvSplitKrc_`; L1840-L1848 `#else` `UNREACHABLE_CODE` stub with no attribute and no `launch_bounds`; L1849 stale `#endif  // defined(__HIP__GFX9__)` comment. https://github.com/opengfx1030/vllm-rdna/blob/a63a6b0010fd4e761fb14393e32d3491f4a1460b/csrc/rocm/skinny_gemms.cu#L1364-L1369 ; https://github.com/opengfx1030/vllm-rdna/blob/a63a6b0010fd4e761fb14393e32d3491f4a1460b/csrc/rocm/skinny_gemms.cu#L1840-L1849
