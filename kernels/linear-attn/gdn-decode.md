@@ -15,8 +15,15 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/53f157410b1ef2768ec59d74ac83a0ff4456b9cf
   - https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/gdn_decode_rdna2.cu
   - https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/gdn_decode_rdna2.cu
+  - https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd
 ---
 # GDN packed decode — extras HIP (`69d2efe` / tip `47d92b6`)
+
+## Opt-in LeapQuant INT8 state at dest `rdna_extras` @ `3e274335` (checked 2026-11-15)
+
+*(Historical @ `3e274335`; dest has moved: at `e7dce791` `leapquant_gdn.py` selects the format with `--replayssm-state-dtype leapquant` (`LEAPQUANT_FLAG`, L83) and no longer reads `VLLM_RDNA_GDN_LEAPQUANT`; `deb107e1` registers only the companion `VLLM_RDNA_GDN_LEAPQUANT_PACK` in `vllm/envs.py`; `e7dce791` also changes `mono_gdn_rdna2.cu` (+14/−3). Not re-read for this page.)*
+
+PR #168 adds a default-off INT8 residual layout for the GDN recurrent state (`VLLM_RDNA_GDN_LEAPQUANT=1`). The default FP32 decode tile on this page is unchanged. Silicon lock: [gdn-leapquant.md](gdn-leapquant.md).[^gdnd-3e274335]
 
 ## Spec-verify strided inputs at dest `rdna_extras` @ `13fbe2f9` (checked 2026-11-02)
 
@@ -100,3 +107,4 @@ Python only (`qwen_gdn_linear_attn.py`): removed the one-shot `conv_state.zero_(
 [^gdnd-53-flags]: `vec16_qk` / `vec16_st` host flags @ `53f15741`: https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/gdn_decode_rdna2.cu#L643-L649
 [^gdnd-53-chk]: `initial_state` contiguity check @ `53f15741`: https://github.com/opengfx1030/vllm-rdna/blob/53f157410b1ef2768ec59d74ac83a0ff4456b9cf/csrc/rocm/gdn_decode_rdna2.cu#L614-L615
 [^gdnd-53-old]: scalar state load @ `71299d56`: https://github.com/opengfx1030/vllm-rdna/blob/71299d56b2526dc4df8c74d261d0c57c39865dd2/csrc/rocm/gdn_decode_rdna2.cu#L384
+[^gdnd-3e274335]: opengfx1030/vllm-rdna merge [`3e274335`](https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd) (2026-11-14 23:12 Paris), PR #168. Later flag: `LEAPQUANT_FLAG` @ `e7dce791` https://github.com/opengfx1030/vllm-rdna/blob/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5/vllm/model_executor/layers/mamba/ops/leapquant_gdn.py#L83 ; `VLLM_RDNA_GDN_LEAPQUANT_PACK` registration: commit [`deb107e1`](https://github.com/opengfx1030/vllm-rdna/commit/deb107e1ee9b78f6d5cff2b4df7a3ee9cb2e75de).
