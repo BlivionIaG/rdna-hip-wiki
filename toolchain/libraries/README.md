@@ -223,6 +223,18 @@ With `aot_inductor.emit_multi_arch_kernel=True` on ROCm, AOTInductor recompiles 
 
 On archs without MFMA (RDNA3/4, gfx906), Inductor's mm and flex autotune lists tried `matrix_instr_nonkdim` 0 and 16, and flex decode also tried `kpack` 1 and 2. Triton ignores these options there, so each pair compiled to identical code (`.text` checked on gfx1100, ROCm 10.1) and was benchmarked twice. [pytorch#208214](https://github.com/pytorch/pytorch/pull/208214) adds `mfma_supported()` (gfx908, gfx90a, gfx942, gfx950). PyTorch lands merges through its bot, so GitHub shows the PR as closed rather than merged; issue [#207411](https://github.com/pytorch/pytorch/issues/207411) closed as completed on 2026-12-08. gfx1030 and gfx900 have no MFMA either, so the same rule applies to them. Older torch spends about twice the needed max-autotune time on RDNA. That costs time, not correctness.
 
+### MIOpen `ConvHipImplicitGemmV4R1Fwd`: wrong FP16 conv forward on gfx1030
+
+[rocm-libraries#17748](https://github.com/ROCm/rocm-libraries/issues/17748) (open, filed 2026-12-13) reports wrong FP16 `Conv2d` forward output on an RX 6900 XT (gfx1030) with MIOpen 3.5.1, 3.6.0 and 3.6.2 (each bundled with a PyTorch build). With `torch.backends.cudnn.benchmark = True` (which makes PyTorch ask MIOpen for NORMAL Find) and an empty user DB, MIOpen picked `ConvHipImplicitGemmV4R1Fwd` for all three tested 5x1 stride-3 shapes, and the NRMSE against an FP32 CPU reference was 0.44 to 0.77. With `MIOPEN_FIND_MODE=NORMAL` and `benchmark = False`, two of the three shapes were still wrong. With `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0`, MIOpen picked `GemmFwdRest` and NRMSE was 0.000208 on every shape and stack. For gfx1030 FP16 conv paths (vision patch embeds, audio front ends), set `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0` or check conv outputs against a reference before trusting them. The report does not cover gfx1100 or ROCm 7.14.0 by name.
+
+### MIOpen `ConvHipBwdWrW53`: NaN in FP32 weight gradients on gfx1030
+
+[rocm-libraries#17749](https://github.com/ROCm/rocm-libraries/issues/17749) (open, filed 2026-12-13, same reporter and RX 6900 XT, torch 2.11.0+rocm10.0.0, MIOpen 3.6.0) reports that NORMAL Find with an empty find-db picks the WrW53 solver for most FP32 1-D weight-gradient problems, and dW held NaN in 15 of 34 fresh-cache runs. The kernel binaries were byte-identical across runs. A follow-up links NaN to an idle gap (`time.sleep` of 0.05 s or more) between forward and backward. The cause is unknown. This is training-only, so it is a Leave for inference, but it is a second gfx1030 MIOpen correctness report in one day.
+
+### Tensile: no WMMA fp16-in, fp32-out GEMM on gfx1100
+
+[rocm-libraries#17731](https://github.com/ROCm/rocm-libraries/issues/17731) (open, filed 2026-12-12) reports that on an RX 7900 XTX (gfx1100, ROCm 10.2 from source) rocBLAS/Tensile has no `V_WMMA_F32_16X16X16_F16` solution with fp32 output. `gemm_ex` with fp16 inputs and fp32 C/D (m=28672, n=5670, k=5376) ran a VALU-only kernel at about 12 TFLOPS, while fp16 output reached about 60 TFLOPS with WMMA. A comment says gfx12 cross-dispatches to hipBLASLt, which has coverage there, but gfx1100 does not. For gfx1100 GEMMs that need fp32 output, use fp16 output with an fp32 compute type, or call hipBLASLt and time it, instead of trusting rocBLAS `gemm_ex`. gfx1030 has no WMMA, so this does not apply to it.
+
 ## Sources
 
 [^tr8729]: TheRock#8729, open, issue body (wheel contents, gfx1030 vs gfx1100). https://github.com/ROCm/TheRock/issues/8729

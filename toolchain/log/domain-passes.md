@@ -2,6 +2,11 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/rocm-libraries/issues/17748"
+  - "https://github.com/ROCm/rocm-libraries/issues/17749"
+  - "https://github.com/ROCm/rocm-libraries/issues/17731"
+  - "https://github.com/ROCm/rocm-systems/issues/18293"
+  - "https://github.com/ROCm/rocm-systems/pull/18315"
   - "https://github.com/ggml-org/llama.cpp/pull/34209"
   - "https://github.com/ggml-org/llama.cpp/pull/34217"
   - "https://github.com/ROCm/hrx-system/issues/3695"
@@ -987,3 +992,21 @@ Compared with the domain pass of 2026-12-10 ~10:30. **No dest bump** (live **7.1
 | [ROCm/vllm#1473](https://github.com/ROCm/vllm/pull/1473) | Leave (engine FYI) | AMD's ROCm/vllm `gfx11` branch merged upstream on 2026-12-10 (tested on gfx1151, ROCm 10.4.0a20261210). It turns off "extensible KV cache" by default to avoid a perf regression. |
 
 Still open: TheRock#10500, rocm-systems#10713 and #17880, clr#301, vllm#54728 (stale). Skipped: the rocKE RDNA3/RDNA4 conv PRs (rocm-libraries#17639/#17645/#17655, conv rather than the LLM path), hip-ep wave64 build fixes, rocm-systems#18139 (char1-4 signedness, CUDA parity), and gfx115x/gfx1201/gfx1250-only tuning. GitHub search rate limits cut short part of the pytorch/triton/llvm/sgl org sweep this pass.
+
+## 2026-12-14 ~10:30: domain pass (two gfx1030 MIOpen correctness bugs; PCIe alltoall channel collapse; no gfx1100 WMMA fp32-out GEMM; not a dest bump)
+
+Compared with the domain pass of 2026-12-11 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-libraries#17748](https://github.com/ROCm/rocm-libraries/issues/17748) | **Take (libraries)** | gfx1030 (RX 6900 XT): MIOpen `ConvHipImplicitGemmV4R1Fwd` gives wrong FP16 Conv2d forward results (NRMSE 0.44-0.77) under NORMAL Find, which `cudnn.benchmark=True` triggers. `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0` fixes it. Open. New section in [libraries/](../libraries/README.md). |
+| [rocm-libraries#17749](https://github.com/ROCm/rocm-libraries/issues/17749) | Leave (training) | gfx1030: MIOpen WrW53 FP32 weight gradients are NaN in 15 of 34 fresh-cache runs. Open. Noted in libraries/. |
+| [rocm-systems#18293](https://github.com/ROCm/rocm-systems/issues/18293) / [#18315](https://github.com/ROCm/rocm-systems/pull/18315) | **Take (comms)** | PCIe alltoall with 3 or more ranks is 3-18x slower with 4 or more P2P channels (gfx1100 when forced, gfx1201 by default). Root cause from the PR, measured on gfx1201: UC / `SCOPE_SYS` posted writes to two or more PCIe destinations collapse to about 2.3 GB/s. Cap-based #18294 closed; #18315 open. New section in [comms/](../comms/README.md). |
+| [rocm-libraries#17731](https://github.com/ROCm/rocm-libraries/issues/17731) | **Take (libraries)** | gfx1100: Tensile has no WMMA solution for fp16-in, fp32-out GEMM (about 12 vs 60 TFLOPS). Open. New section in libraries/. |
+| [llama.cpp#34383](https://github.com/ggml-org/llama.cpp/pull/34383) | Closed watch | Closed 2026-12-12. A maintainer says the RDNA VGPR-allocation regressions on ROCm 10.1-10.2 are fixed in ROCm git and will not be in the next release, so llama.cpp will not work around them. |
+| [llama.cpp#34229](https://github.com/ggml-org/llama.cpp/pull/34229) | Closed watch | Merged 2026-12-12 (RDNA3 mmf cutoff 8 to 14 columns). |
+| [hrx-system#3731](https://github.com/ROCm/hrx-system/pull/3731) | Closed watch | Closed 2026-12-13. |
+| [rocm-systems#10834](https://github.com/ROCm/rocm-systems/issues/10834) | Watch (runtime) | HIP graph replay dispatch overhead about 10x Vulkan command buffers. A new comment (2026-12-13) reproduces it on an RX 7900 XT (gfx1100, ROCm 10.2) for plain stream launches too, with the host taken out of the measurement. |
+| [AMD-Ecosystem/warp#46](https://github.com/AMD-Ecosystem/warp/issues/46) | Watch (runtime) | Warp on HIP: the first launch of a newly loaded module writes nothing when the mempool release threshold is 0. Raising the threshold or disabling the pool fixes it. |
+
+Still open: TheRock#10500, rocm-systems#10713, #16465, #17708, #17880 and #18102, clr#301, vllm#54728 (stale). Skipped: Strata/Avalon/Carnelian community engine benchmarks, game and Vulkan driver reports, rocm-libraries#15446 (gfx1100 fp32 conv backward-weights solver gap, training), gfx1201/gfx1310-only items.
