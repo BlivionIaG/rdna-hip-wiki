@@ -1010,3 +1010,15 @@ Compared with the domain pass of 2026-12-11 ~10:30. **No dest bump** (live **7.1
 | [AMD-Ecosystem/warp#46](https://github.com/AMD-Ecosystem/warp/issues/46) | Watch (runtime) | Warp on HIP: the first launch of a newly loaded module writes nothing when the mempool release threshold is 0. Raising the threshold or disabling the pool fixes it. |
 
 Still open: TheRock#10500, rocm-systems#10713, #16465, #17708, #17880 and #18102, clr#301, vllm#54728 (stale). Skipped: Strata/Avalon/Carnelian community engine benchmarks, game and Vulkan driver reports, rocm-libraries#15446 (gfx1100 fp32 conv backward-weights solver gap, training), gfx1201/gfx1310-only items.
+
+## 2026-12-15 ~10:30: domain pass (Triton gfx10 re-add PR found; gfx90x graph-teardown deadlock; not a dest bump)
+
+Compared with the domain pass of 2026-12-14 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [triton#12747](https://github.com/triton-lang/triton/pull/12747) | **Take (compiler, watch)** | Open PR re-adds RDNA1/RDNA2 (gfx10) to the Triton AMD backend after #12042 removed them. Dot ops lower to FMA, and gfx103x keeps the DOT2/DOT4 paths. Hardware-tested on gfx1010 only. A commenter says gfx1030 works but ComfyUI ran 2-3x slower than on 3.8. No maintainer review. Added to the Triton 3.9 gotcha in [compiler/](../compiler/README.md). Keep Triton at 3.8.x or older. |
+| [rocm-systems#18407](https://github.com/ROCm/rocm-systems/issues/18407) | Watch (runtime, gfx9) | gfx906 (MI50), therock-10.1/10.2: deadlock when `hipGraphExecDestroy` runs on a graph exec with MemAlloc/MemFree nodes while its launch is still in flight, followed by a large pageable `hipMemcpy`. The ROCr SDMA path that parks the copy (`sw_poll_workaround_`) applies to gfx90x except gfx90a, so gfx900 may be exposed too (not reproduced there). Open. Not relevant to gfx1030/gfx1100. |
+| [rocm-systems#17418](https://github.com/ROCm/rocm-systems/pull/17418) | Leave (tools) | rocjitsu simulator: DPP-suppressed lanes clear carry bits on RDNA1/2, matching gfx1010/gfx1030 captures. Merged 2026-12-15. Affects the simulator only, not silicon. |
+
+Still open: TheRock#10500, rocm-systems#10713, #16465, #17708, #17880, #18102 and #18315, clr#301, vllm#54728 (stale). Skipped: rocDecode fix series, rocjitsu CDNA calibration PRs, Windows PyTorch CI issues, gfx1201/gfx1151 vLLM and aiter PRs, community engine repos.
