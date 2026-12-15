@@ -1,0 +1,5 @@
+byte_perm_new vs CUDA semantics, 200k random (x,y,s): mismatches = 0
+interleave 0x5140 == perm(b,a,0x05010400): True
+lut16 (bfi+mul mask) exact over all 65536 nibble quads: True
+lut16_p3 (3x v_perm) exact over all 65536 nibble quads: True
+int8 -> f16 via perm(0x64646464,x^0x80,..) - 1152 exact for all 256 bytes: True

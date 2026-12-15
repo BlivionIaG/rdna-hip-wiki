@@ -1,0 +1,5 @@
+kernel               vgpr sgpr*  lds_B priv vgpr_occ insts valu salu perm bfi ds_rd ds_wr scr cvt_ub sdwa
+k_hdr_bp_rt             9    10   8192    0       16    45   20    6    0   0     4     1   0      0    0
+k_hdr_bp_rt_lb256       9    10   2048    0       16    45   20    6    0   0     4     1   0      0    0
+k_hdr_bp_const          6     9      0    0       16    28   16    1    1   0     0     0   0      0    0
+* sgpr = .amdhsa_next_free_sgpr (excl. VCC/flat-scratch extras); vgpr_occ = min(16, 1024/ceil16(vgpr)) wave32, LDS not included
