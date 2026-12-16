@@ -2,6 +2,13 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/rocm-libraries/pull/17934"
+  - "https://github.com/ROCm/rocm-systems/pull/18455"
+  - "https://github.com/ROCm/rocm-libraries/pull/17963"
+  - "https://github.com/ROCm/rocm-libraries/pull/17966"
+  - "https://github.com/vllm-project/vllm/issues/74904"
+  - "https://github.com/vllm-project/vllm/pull/74903"
+  - "https://github.com/ROCm/rocmlirTriton/pull/628"
   - "https://github.com/ROCm/rocm-libraries/issues/17748"
   - "https://github.com/ROCm/rocm-libraries/issues/17749"
   - "https://github.com/ROCm/rocm-libraries/issues/17731"
@@ -1022,3 +1029,18 @@ Compared with the domain pass of 2026-12-14 ~10:30. **No dest bump** (live **7.1
 | [rocm-systems#17418](https://github.com/ROCm/rocm-systems/pull/17418) | Leave (tools) | rocjitsu simulator: DPP-suppressed lanes clear carry bits on RDNA1/2, matching gfx1010/gfx1030 captures. Merged 2026-12-15. Affects the simulator only, not silicon. |
 
 Still open: TheRock#10500, rocm-systems#10713, #16465, #17708, #17880, #18102 and #18315, clr#301, vllm#54728 (stale). Skipped: rocDecode fix series, rocjitsu CDNA calibration PRs, Windows PyTorch CI issues, gfx1201/gfx1151 vLLM and aiter PRs, community engine repos.
+
+## 2026-12-16 ~10:30: domain pass (root cause for the gfx1030 WrW53 NaN; RCCL P2P fallback merged; not a dest bump)
+
+Compared with the domain pass of 2026-12-15 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-libraries#17934](https://github.com/ROCm/rocm-libraries/pull/17934) | **Take (libraries, gfx1030)** | Root-cause fix for #17749: WrW53 reads LDS past the zeroed `MLO_LCL_SZ` region when the width is not a multiple of `MLO_IN_TILE0`, so stale NaN/Inf leaks into dW. Also enables the solver on gfx101x. Open, tested on gfx1010 only. [libraries/](../libraries/README.md) updated. Keep avoiding WrW53 on gfx1030. |
+| [rocm-systems#17708](https://github.com/ROCm/rocm-systems/pull/17708) | Take (comms, status) | Merged to develop 2026-12-14 22:27 Europe/Paris. In no release. [comms/](../comms/README.md) updated; guidance unchanged. |
+| [rocm-systems#17880](https://github.com/ROCm/rocm-systems/pull/17880) → [#18455](https://github.com/ROCm/rocm-systems/pull/18455) | Watch (tools, gfx1100) | Fork PR closed unmerged, replaced by same-repo #18455 (open). Reviewer reports a Memory Chart bandwidth mismatch. [tools/](../tools/README.md) updated. |
+| [rocm-libraries#17963](https://github.com/ROCm/rocm-libraries/pull/17963), [#17966](https://github.com/ROCm/rocm-libraries/pull/17966) | Watch (libraries, gfx1100) | hip-kernel-provider `Gfx1151WmmaAttentionDecode` / `Gfx1151WmmaAttention` (gfx1100..1103 included): paged-KV split-KV decode, head_dim 512 and FP8_E4M3 KV cache. Open. No gfx1030 (WMMA only). |
+| [vllm#74904](https://github.com/vllm-project/vllm/issues/74904), [#74903](https://github.com/vllm-project/vllm/pull/74903) | Watch (engine, RDNA4) | gfx1201 TP=2: shm_broadcast deadlock with --async-scheduling and PCIe P2P; CustomAllreduce graph-buffer IPC registration corrupts HIP graphs. Reported on gfx1201 only; untested on gfx1030 TP4 or gfx1100. |
+| [rocmlirTriton#628](https://github.com/ROCm/rocmlirTriton/pull/628), [#629](https://github.com/ROCm/rocmlirTriton/pull/629) | Watch (compiler) | Opt-in wave split-K for FP32 FMA dots on RDNA (small tile, long K). Open; measured on YOLO 1x1 shapes. The FMA path is the one gfx1030 uses. |
+
+Still open: TheRock#10500, rocm-systems#10713, #16465, #18102, #18315 and #18407, clr#301, triton#12747, vllm#54728 (stale). Skipped: gfx101x MIOpen enablement PRs (rocm-libraries#17926/#17927), hipBLASLt gfx1100 W7900 NN/TN tuning (#17956, recheck next pass), MIGraphX conv3x3s2, hip-ep Loom schedule tables (gfx1151/gfx1201), amdsmi fixes, llama.cpp BC-250 Vulkan report (#34857).

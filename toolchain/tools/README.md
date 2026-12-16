@@ -99,6 +99,8 @@ Update 2026-12-07: the maintainer closed #16815 unmerged on 2026-12-07 03:05 UTC
 
 Update 2026-12-09: [rocm-systems#17880](https://github.com/ROCm/rocm-systems/pull/17880) (open, filed 2026-12-08 21:49 Europe/Paris, JIRA AIPROFCOMP-1107) adds profile and analyze support to `rocprof-compute` for gfx1100, gfx1101 and gfx1102. It adds SoC classes, a metric library, analysis configs, metric sets and a Memory Chart, registers Navi 31/32/33 in `mi_gpu_spec`, and adds an RDNA performance-model doc page. The PR says it was validated on gfx1101 hardware with TheRock 10.4. It is a fork PR waiting for review. So the 2026-11-25 "no Navi3 plans" answer may no longer hold. If it merges, it is the upstream route for W7800/7900 XTX derived metrics and the fork YAML is not needed. It will not reach a TheRock release before 10.4 at the earliest, and nothing covers gfx1030.[^sys17880]
 
+Update 2026-12-16: #17880 was closed unmerged on 2026-12-15 and superseded by the same-repo [rocm-systems#18455](https://github.com/ROCm/rocm-systems/pull/18455) (open). A reviewer reported a Memory Chart mismatch on a matmul (GL2-Fabric read 7.2e11 B/s vs DRAM read 4.8e11 B/s), so treat Navi3 bandwidth numbers from it as unverified even after merge.
+
 For us: if `rocprof-compute` on a W7800 or 7900 XTX reports missing counters, this is the first suspect; plain `rocprofv3` counter collection uses the SDK definitions and is the fallback. Whether the 7.14.0 tree predates #9541 was not checked. gfx1030 is not part of the PR.
 
 ## rocprofv3 ATT / thread trace faults on gfx11 develop builds (fix PR open)
