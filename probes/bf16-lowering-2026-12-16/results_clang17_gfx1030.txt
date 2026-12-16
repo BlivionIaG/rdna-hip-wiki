@@ -1,0 +1,22 @@
+kernel               vgpr sgpr lds priv occ | all valu fma32   f16  pk16   mix  dot2  unpk   rne  cmpu  cndm  perm | loop: n valu fma32   f16  pk16   mix  dot2  unpk   rne  cmpu  cndm  perm
+k_bf16_add              8    7   0    0  16 |  19   11     0     0     0     0     0     0     0     0     0     1
+k_bf16_mul              8    7   0    0  16 |  19   11     0     0     0     0     0     0     0     0     0     1
+k_bf16_fma             11   16   0    0  16 |  22   14     1     0     0     0     0     0     0     0     0     1
+k_f16_fma               8   16   0    0  16 |  20   12     0     1     0     0     0     0     0     0     0     1
+k_f32_fma               8   16   0    0  16 |  20   12     1     0     0     0     0     0     0     0     0     1
+k_bf16_max              8    7   0    0  16 |  22   13     0     0     0     0     0     0     0     0     0     1
+k_bf16_lt               8    7   0    0  16 |  22   14     0     0     0     0     0     0     0     0     1     1
+k_bf16_neg              6    7   0    0  16 |  14    8     0     0     0     0     0     0     0     0     0     1
+k_bf16_to_f32           5    7   0    0  16 |  15    9     0     0     0     0     0     0     0     0     0     1
+k_bf162_fma             8   16   0    0  16 |  30   20     2     0     0     0     0     6     0     0     0     2
+k_bf162_add             6    7   0    0  16 |  25   16     0     0     0     0     0     4     0     0     0     2
+k_h2_fma                8   16   0    0  16 |  20   12     0     0     1     0     0     0     0     0     0     1
+k_h2_add                6    7   0    0  16 |  18   10     0     0     1     0     0     0     0     0     0     1
+k_bf16_acc8             7    7   0    0  16 |  37   31     0     0     0     0     0    14     0     0     0     1
+k_f32acc8_bf16in        8    7   0    0  16 |  32   26     0     0     0     0     0     8     0     0     0     1
+k_f16_acc8              7    7   0    0  16 |  23   17     0     7     0     0     0     0     0     0     0     1
+k_gemv_bf16             4    7   0    0  16 |   9    5     0     0     0     0     0     0     0     0     0     1
+k_gemv_f16_dot2         4    7   0    0  16 |  21   10     0     0     0     0     4     0     0     0     0     1 |     7    4     0     0     0     0     4     0     0     0     0     0
+k_gemv_f16_c            4    7   0    0  16 |   9    5     0     0     0     0     0     0     0     0     0     1
+k_gemv_bf16_bfacc       4    7   0    0  16 |   9    5     0     0     0     0     0     0     0     0     0     1
+occ = min(16, 1024/ceil16(vgpr)) waves/SIMD32 from VGPR only (LDS 0 everywhere). unpk = bf16->f32 shift/mask; rne = f32->bf16 RNE (bfe+add3); perm = repack.

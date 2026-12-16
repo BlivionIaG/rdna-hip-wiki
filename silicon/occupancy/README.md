@@ -46,6 +46,7 @@ Up: [silicon/](../README.md)
 | [ieee-mode-occupancy.md](ieee-mode-occupancy.md) | `IEEE_MODE` / `DX10_CLAMP` (RSRC1 bits 23 / 21): not a PIX MaxWaves row; `-mno-amdgpu-ieee` blocks inlining of `__ockl_*` / `__ocml_*` (exact mode-match inline check), so `threadIdx`/`rsqrtf` become calls with VGPR 32 / SGPR 33 / stack; drop canonicalizes with `-ffinite-math-only` instead |
 | [waves-per-eu-sched-occupancy.md](waves-per-eu-sched-occupancy.md) | `amdgpu_waves_per_eu` **max** = default GCN scheduler's occupancy target (VGPR license, probe 25→103 VGPR at `(4,8)`); min below flat-WG-implied waves/SIMD (256 thr WGP → 2) silently drops the whole range; `-amdgpu-sched-strategy` A/B only; dest pins all kept |
 | [smem-noclobber-occupancy.md](smem-noclobber-occupancy.md) | Uniform global loads: SMEM only with an LLVM no-clobber proof (`__restrict__` / `__constant__` / barrier-only); an aliasing store sends scales to VMEM (`global_load` SADDR + `vmcnt(0)` per step), noinline helper → `flat_load`; restrict raises in-flight VGPRs (8 → 17); not a PIX MaxWaves row |
+| [bf16-lowering-occupancy.md](bf16-lowering-occupancy.md) | bf16 as math type: gfx1030 has no bf16 pk/cvt/DOT, LLVM promotes to f32 + 5-op integer RNE per result; `__hfma2` bf16 = 19 VALU vs 1 `v_pk_fma_f16`; bf16-acc GEMV loop 88 vs 39 insts (f16 DOT2 18, auto-folded from C `fmaf`); VGPR unchanged (16 waves) — issue-slot tax; hipcc 5.7.1 RNE branches on EXEC, clang 17 native `__bf16` truncates; extras RDNA2 files already f32-math (Live); not a PIX MaxWaves row |
 
 ## Sources
 

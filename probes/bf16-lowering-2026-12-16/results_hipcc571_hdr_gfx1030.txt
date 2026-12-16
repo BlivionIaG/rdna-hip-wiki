@@ -1,0 +1,6 @@
+kernel               vgpr sgpr lds priv occ | all valu fma32   f16  pk16   mix  dot2  unpk   rne  cmpu  cndm  perm | loop: n valu fma32   f16  pk16   mix  dot2  unpk   rne  cmpu  cndm  perm
+k_hdr_hadd              6   12   0    0  16 |  34   20     0     0     0     0     0     2     2     0     1     1
+k_hdr_hfma              8   16   0    0  16 |  37   23     1     0     0     0     0     3     2     0     1     1
+k_hdr_hfma2             9   10   0    0  16 |  59   37     2     0     0     0     0     6     4     0     2     2
+k_hdr_hmax              6   12   0    0  16 |  36   22     0     0     0     0     0     2     2     0     1     1
+occ = min(16, 1024/ceil16(vgpr)) waves/SIMD32 from VGPR only (LDS 0 everywhere). unpk = bf16->f32 shift/mask; rne = f32->bf16 RNE (bfe+add3); perm = repack.

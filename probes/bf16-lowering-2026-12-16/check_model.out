@@ -1,0 +1,5 @@
+fma double rounding: 47 / 200000 random bf16 triples differ from correctly rounded bf16 fma (|c| 2^-8..2^-24 of |a*b|)
+  example a=0xc2cc b=0xc0e0 c=0x37e2: f32-fma+RNE=0x4432, exact-RNE=0x4433
+bf16*bf16 product exact in f32: 100000 / 100000
+RNE(v_max_f32(bf16,bf16)) == plain >>16: 100000 / 100000 (sequence is redundant except NaN quieting)
+clang 17 native __bf16 add (store_short_d16_hi = truncate) != RNE: 36523 / 100000
