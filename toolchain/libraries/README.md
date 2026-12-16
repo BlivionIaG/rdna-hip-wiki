@@ -1,8 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-07
+updated: 2026-12-16
 sources:
   - https://github.com/ROCm/rocm-libraries/pull/15795
+  - https://github.com/ROCm/rocm-libraries/pull/16436
   - https://github.com/ROCm/rocm-libraries/pull/12343
   - https://github.com/ROCm/TheRock/pull/10428
   - https://github.com/ROCm/rocm-libraries/pull/16831
@@ -93,6 +94,8 @@ Strata [#1167](https://github.com/Niko1221/Strata/pull/1167) (open) adds `tools/
 hipBLASLt is the Linux MIOpen GEMM backend in the gfx1030 triage above, and the gfx1100 10.0.0 wheel in that issue does ship the CK grouped-conv library the gfx1030 wheel lacks.[^tr8729][^tr8729c] The 10.1.0 component table lists hipBLASLt 1.4.1 for Instinct, Radeon, and Ryzen without a per-arch exclusion line.[^rn1010]
 
 [rocm-libraries#10720](https://github.com/ROCm/rocm-libraries/pull/10720) (open, updated in the PR text through the gfx11 WMMA case) says TensileLite's automatic LDS pad for gfx10/gfx11 WMMA fp16/bf16 kernels is an even number of instruction widths, so it cannot change bank-conflict parity. The PR says gfx12 is unaffected. It matters for gfx1100 hipBLASLt GEMMs that stage 16-bit WMMA operands through LDS.[^lt10720] gfx1030 has no hipBLASLt kernel file in the 10.0.0 wheel report above.[^tr8729c]
+
+[rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) merged into `develop` on 2026-12-16 at 02:33 UTC (03:33 Europe/Paris) as `c5c87ca578b0`. It is logic YAML only: new Range tables for gfx1100 (`navi31`) and gfx1201 that route the 16 per-GPU bf16 TN weight shapes of Qwen3.5-9B (TP1) and Qwen3.8-27B (TP4) to better existing kernels. The PR says those shapes were missing from the GridBased tables, so some token counts borrowed a kernel up to about 2x slower on gfx1100 and about 2.5x slower on gfx1201. The Range rows match only those exact (N, K) pairs, and no kernel code changed. It is not in therock-10.2 or rocm-7.14.0. gfx1030 is not covered, and hipBLASLt has no gfx1030 kernels in the wheel report above.[^lt16436]
 
 ### Tensile `MaxLgkmcnt`
 
@@ -285,3 +288,5 @@ On archs without MFMA (RDNA3/4, gfx906), Inductor's mm and flex autotune lists t
 [^prim16831]: rocm-libraries#16831, merged 2026-11-27 03:49 UTC (merge 962bf21ec6c7), PR body (regression since #13311, ~5x radix-sort compile, XLA 900 s limit on TheRock 10.3 nightlies, supersedes #16649, gfx10-3-generic abort on gfx1030); #13311 merged 2026-10-20 15:24 UTC. https://github.com/ROCm/rocm-libraries/pull/16831
 [^tr10499]: TheRock#10499, open, filed 2026-12-04; maintainer comment 2026-12-04 20:30 UTC; fix PR TheRock#10500 open. https://github.com/ROCm/TheRock/issues/10499
 [^ke15795]: rocm-libraries#15795, merged 2026-12-07 17:52 UTC as 3ac894fdd4faff32aea883eb6088a008f47c9da0 (PR body: 27 entries each for gfx1201 and gfx1151, 10 at d=64 and 17 at d=128; no kernel or emitted-IR change; AOT engine shards and UHD ranker deferred; ASIC coverage gfx1201 and gfx1151 only). https://github.com/ROCm/rocm-libraries/pull/15795
+
+[^lt16436]: rocm-libraries#16436, merged 2026-12-16 02:33 UTC as `c5c87ca578b0` (hipBLASLt gfx1100/gfx1201 bf16 TN Range YAML for Qwen3.5/3.8 shapes; logic only; up to ~2x gfx1100 / ~2.5x gfx1201 borrowed-kernel slowdown). https://github.com/ROCm/rocm-libraries/pull/16436

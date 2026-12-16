@@ -216,3 +216,7 @@ Drop `#8288` (closed unmerged; superseded). Still open: systems follow-on `#8300
 
 - [rocm-libraries#12343](https://github.com/ROCm/rocm-libraries/pull/12343) (ck-tile FMHA: 16-row paged KV on gfx1100 split-KV) merged 2026-12-03 02:28 UTC as `db06da3ca534`. [libraries/](../libraries/README.md) updated. Not in TheRock tip yet (latest libraries bump [TheRock#10428](https://github.com/ROCm/TheRock/pull/10428) merged 01:25 UTC). [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) still open. Live dest stays **7.14.0**.
 
+## 2026-12-16 ~09:03 (Europe/Paris)
+
+- [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) (hipBLASLt gfx1100/gfx1201 bf16 TN Range-YAML routing for Qwen3.5-9B and Qwen3.8-27B shapes) merged 2026-12-16 02:33 UTC as `c5c87ca578b0`. [libraries/](../libraries/README.md) updated. Logic YAML only; not in therock-10.2 or rocm-7.14.0. gfx1030 is not covered. Live dest stays **7.14.0**.
+- [rocm-systems#14190](https://github.com/ROCm/rocm-systems/pull/14190) and [#14191](https://github.com/ROCm/rocm-systems/pull/14191) merged shader-blit fallbacks for ROCr swap and broadcast copies when SDMA is unavailable or has no swap packet. Tests include gfx1031 with `HSA_ENABLE_SDMA=0`. Not a gfx1030 dest change.
