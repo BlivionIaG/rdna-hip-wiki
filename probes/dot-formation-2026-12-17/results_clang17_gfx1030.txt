@@ -1,0 +1,32 @@
+kernel                   vgpr sgpr lds occ | all valu   dot   mix   mul  perm   add salu_bits | loop: n valu   dot   mix   mul  perm   add salu_bits w/it valu/w
+k_i8_vec                   10    7   0  16 |  31   20     0     0     4     7     1     0
+k_u8_vec                   10    7   0  16 |  30   19     0     0     4     5     1     0
+k_i8_shift                  8    7   0  16 |  26   15     0     0     4     1     2     0
+k_u8_shift                  8    7   0  16 |  26   15     0     0     4     1     2     0
+k_su8_vec                  10    7   0  16 |  31   20     0     0     4     6     1     0
+k_i8_bi                     6    7   0  16 |  20   10     1     0     0     1     0     0
+k_u8_bi                     6    7   0  16 |  20   10     1     0     0     1     0     0
+k_i8_loop_vec              23   18   0  16 |  81   52     0     0    16    22     4    12 |    64   42     0     0    16    20     4    12
+k_i8_loop_shift            11   12   0  16 |  68   36     0     0    16     2     8    16 |    52   26     0     0    16     0     8    16
+k_i8_loop_bytes             9    8   0  16 |  30   14     2     0     0     2     0     0 |    13    4     2     0     0     0     0     0
+k_i8_loop_bi               20   22   0  16 |  53   28    16     0     0     2     0     0 |    34   18    16     0     0     0     0     0
+k_i4_shift                  9    7   0  16 |  45   33     0     0     8    17     0     0
+k_i4_bi                     6    7   0  16 |  20   10     1     0     0     1     0     0
+k_h2_f32                    6    7   0  16 |  20   10     1     0     0     1     0     0
+k_h2_f32_fma                6    7   0  16 |  20   10     1     0     0     1     0     0
+k_h2_hacc                   6    7   0  16 |  23   13     0     0     0     1     1     0
+k_h2_bi                     6    7   0  16 |  20   10     1     0     0     1     0     0
+k_h2_loop_f32              17   20   0  16 |  79   52     0     8     8     2     8     8 |    63   42     0     8     8     0     8     8
+k_h2_loop_hacc             20   24   0  16 |  55   31     0     0     0     2     1     0 |    36   18     0     0     0     0     0     0
+k_h2_loop_bi               20   24   0  16 |  54   28    16     0     0     2     0     0 |    36   18    16     0     0     0     0     0
+k_i8_cast_chain            10    7   0  16 |  31   20     0     0     4     7     1     0
+k_i8_ushift                 8    7   0  16 |  26   15     0     0     4     1     2     0
+k_i8_loop_ushift           11   12   0  16 |  68   36     0     0    16     2     8    16 |    52   26     0     0    16     0     8    16
+k_u8_loop_shift            11   12   0  16 |  68   36     0     0    16     2     8    16 |    52   26     0     0    16     0     8    16
+k_h2_loop_chain            12   16   0  16 |  38   20     8     0     0     2     0     0 |    22   10     8     0     0     0     0     0
+k_h2_loop_fmaf             12   16   0  16 |  38   20     8     0     0     2     0     0 |    22   10     8     0     0     0     0     0
+k_h2_chain_nocontract       7    7   0  16 |  28   17     0     0     2     1     2     0
+k_i8_ptr                    7    7   0  16 |  20   10     1     0     0     1     0     0
+k_i8_loop_ptr              13    8   0  16 |  32   17     4     0     0     2     0     0 |    15    6     4     0     0     0     0     0
+k_i8_maskcast               8    7   0  16 |  26   15     0     0     4     1     2     0
+w/it = packed 32-bit words (4xi8 or 2xf16) consumed per loop iteration (NK=64 words); valu/w = loop VALU per word. perm = byte/bit shuffle VALU.

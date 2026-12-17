@@ -1,0 +1,2 @@
+Debian clang version 17.0.6 (22+b2)
+clang version 23.0.0git (https://github.com/ROCm/llvm-project.git 46fcb339fb61119b337f973c7ca9e710a319fdd0)

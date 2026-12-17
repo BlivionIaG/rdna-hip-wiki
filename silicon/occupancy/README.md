@@ -46,6 +46,7 @@ Up: [silicon/](../README.md)
 | [ieee-mode-occupancy.md](ieee-mode-occupancy.md) | `IEEE_MODE` / `DX10_CLAMP` (RSRC1 bits 23 / 21): not a PIX MaxWaves row; `-mno-amdgpu-ieee` blocks inlining of `__ockl_*` / `__ocml_*` (exact mode-match inline check), so `threadIdx`/`rsqrtf` become calls with VGPR 32 / SGPR 33 / stack; drop canonicalizes with `-ffinite-math-only` instead |
 | [waves-per-eu-sched-occupancy.md](waves-per-eu-sched-occupancy.md) | `amdgpu_waves_per_eu` **max** = default GCN scheduler's occupancy target (VGPR license, probe 25→103 VGPR at `(4,8)`); min below flat-WG-implied waves/SIMD (256 thr WGP → 2) silently drops the whole range; `-amdgpu-sched-strategy` A/B only; dest pins all kept |
 | [smem-noclobber-occupancy.md](smem-noclobber-occupancy.md) | Uniform global loads: SMEM only with an LLVM no-clobber proof (`__restrict__` / `__constant__` / barrier-only); an aliasing store sends scales to VMEM (`global_load` SADDR + `vmcnt(0)` per step), noinline helper → `flat_load`; restrict raises in-flight VGPRs (8 → 17); not a PIX MaxWaves row |
+| [dot-formation-occupancy.md](dot-formation-occupancy.md) | Plain-C int8/fp16 dots vs builtins: ROCm 7.14 forms `v_dot4c_i32_i8`/`v_dot4_u32_u8`/`v_dot2c_f32_f16` only from left-deep single-source chains; signed shift idiom = DOT + 10 repack VALU, `char4`/SLP = no DOT (loop 9–10 VALU/word vs builtin 1.25); unsigned mask idiom clean (2.00); no `sdot8`/mixed-sign matcher; fp16 `s += a*b + c*d` misses (3.50) vs `s = s + a*b + c*d` (1.50, f32 FTZ); all 16 waves, not a PIX MaxWaves row |
 
 ## Sources
 
