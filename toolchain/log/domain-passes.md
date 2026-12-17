@@ -2,6 +2,9 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/ROCm/rocm-systems/issues/18434"
+  - "https://github.com/vllm-project/vllm/pull/75180"
+  - "https://github.com/ROCm/rocm-libraries/issues/18068"
   - "https://github.com/ROCm/rocm-libraries/pull/17934"
   - "https://github.com/ROCm/rocm-systems/pull/18455"
   - "https://github.com/ROCm/rocm-libraries/pull/17963"
@@ -1044,3 +1047,16 @@ Compared with the domain pass of 2026-12-15 ~10:30. **No dest bump** (live **7.1
 | [rocmlirTriton#628](https://github.com/ROCm/rocmlirTriton/pull/628), [#629](https://github.com/ROCm/rocmlirTriton/pull/629) | Watch (compiler) | Opt-in wave split-K for FP32 FMA dots on RDNA (small tile, long K). Open; measured on YOLO 1x1 shapes. The FMA path is the one gfx1030 uses. |
 
 Still open: TheRock#10500, rocm-systems#10713, #16465, #18102, #18315 and #18407, clr#301, triton#12747, vllm#54728 (stale). Skipped: gfx101x MIOpen enablement PRs (rocm-libraries#17926/#17927), hipBLASLt gfx1100 W7900 NN/TN tuning (#17956, recheck next pass), MIGraphX conv3x3s2, hip-ep Loom schedule tables (gfx1151/gfx1201), amdsmi fixes, llama.cpp BC-250 Vulkan report (#34857).
+
+## 2026-12-17 ~10:30: domain pass (CLR null-stream slowdown; gfx1100 large-head attention spill fix; not a dest bump)
+
+Compared with the domain pass of 2026-12-16 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (therock-10.2, rocm-7.14.0). No pin change. A 10.4.0a20261215 nightly wheel is cited in reports (the hourly scan owns nightlies).
+
+| Item | Verdict | Note |
+|---|---|---|
+| [rocm-systems#18434](https://github.com/ROCm/rocm-systems/issues/18434) | **Take (runtime)** | Null-stream launch CPU cost grows with every destroyed stream (1.1 → 43.7 us after 4000) and with destroyed multi-branch graphs. Never recovers. Reported on gfx1100 with 10.2 and the 10.4 nightly. Open, no fix PR. [runtime/](../runtime/README.md) updated: use pooled explicit streams. |
+| [vllm#75180](https://github.com/vllm-project/vllm/pull/75180) | Watch (engine, gfx1100) | Triton `kernel_unified_attention` spills on head_size 256/512 prefill on RDNA Wave32 (968 B/thread on gfx1100). Adds Q-head chunking, V splits and reversed causal Q blocks, and moves the gfx1100 D=256 long band to (64, 32, 8, 1) with 0 B spill. Open. gfx1030 is not in the gate. Similar spill pressure is likely on gfx1030 (no WMMA), not measured. |
+| [rocm-libraries#18068](https://github.com/ROCm/rocm-libraries/issues/18068) | Watch (libraries, gfx103x) | gfx1034 falls back to gfx1030 Tensile selection tables. On decode-size FP16 GEMMs, an existing solution found with `rocblas_gemm_ex_get_solutions` beats the default in 342 of 443 shapes (up to 9.87x). Measured on 12-CU Navi 24 only. A per-shape solution-index sweep is a cheap check worth repeating on V620 decode shapes. |
+
+Still open: TheRock#10500, rocm-libraries#17934, rocm-systems#10713, #16465, #18102, #18315, #18407 and #18455, clr#301, triton#12747, vllm#54728 (stale). Skipped: rocjitsu RDNA 3/3.5 bit-exact replay (#18600 merged, #18658), llama.cpp R9700 tensor-split load hang (#34919) and MTP regression (#34831), llama.cpp Mamba-2 SSD on RDNA3+ (#34742), Windows hipGraph hang (#18659), cast_to_f8 rounding (#18482), Triton CDNA4/gfx1250 PRs.
+
