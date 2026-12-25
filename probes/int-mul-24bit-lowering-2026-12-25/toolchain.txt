@@ -1,0 +1,2 @@
+CE clang-rocm-71400 = ROCm/llvm-project 46fcb339fb61119b337f973c7ca9e710a319fdd0 (ROCm 7.14.0 live dest pin)
+Target: --offload-arch=gfx1030 -O3 --offload-device-only -nogpulib -nogpuinc

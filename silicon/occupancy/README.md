@@ -47,6 +47,8 @@ Up: [silicon/](../README.md)
 | [waves-per-eu-sched-occupancy.md](waves-per-eu-sched-occupancy.md) | `amdgpu_waves_per_eu` **max** = default GCN scheduler's occupancy target (VGPR license, probe 25→103 VGPR at `(4,8)`); min below flat-WG-implied waves/SIMD (256 thr WGP → 2) silently drops the whole range; `-amdgpu-sched-strategy` A/B only; dest pins all kept |
 | [smem-noclobber-occupancy.md](smem-noclobber-occupancy.md) | Uniform global loads: SMEM only with an LLVM no-clobber proof (`__restrict__` / `__constant__` / barrier-only); an aliasing store sends scales to VMEM (`global_load` SADDR + `vmcnt(0)` per step), noinline helper → `flat_load`; restrict raises in-flight VGPRs (8 → 17); not a PIX MaxWaves row |
 
+| [int-mul-24bit-occupancy.md](int-mul-24bit-occupancy.md) | 24-bit vs 32-bit integer mul/MAD: `v_mul_lo_u32` / `v_mad_u64_u32` are quarter-rate `WriteIntMul` (and `v_mad_u64_u32` wastes a 64-bit VGPR pair on 32-bit MAD); `v_mul_u32_u24` / `v_mad_u32_u24` / `v_mul_lo_u16` are full-rate `Write32Bit`; `__builtin_assume(stride < 1<<24)`, `& 0xFFFFFFu`, or `__umul24` unlock 1-op `v_mad_u32_u24` (probe 7.14: 8-step hash 9→7 VGPR, 8→0 `WriteIntMul`); never use `__umul24` on uniform SGPRs; `int64_t` stride emits 2× `v_mad_u64_u32`; not a PIX MaxWaves row |
+
 ## Sources
 
 This is an index page; it makes no technical claims of its own. Primary sources are cited with footnotes and a `## Sources` section on each linked page.
