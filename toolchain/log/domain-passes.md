@@ -2,6 +2,21 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/triton-lang/triton/pull/12747"
+  - "https://github.com/ROCm/rocm-systems/issues/19164"
+  - "https://github.com/ROCm/rocm-systems/pull/19165"
+  - "https://github.com/ROCm/rocm-systems/pull/18109"
+  - "https://github.com/ROCm/rocm-systems/issues/16406"
+  - "https://github.com/ROCm/rocm-systems/pull/19094"
+  - "https://github.com/ROCm/TheRock/issues/10885"
+  - "https://github.com/ROCm/TheRock/issues/10817"
+  - "https://github.com/ROCm/TheRock/issues/10838"
+  - "https://github.com/ROCm/rocm-libraries/issues/16488"
+  - "https://github.com/pytorch/pytorch/pull/211094"
+  - "https://github.com/ggml-org/llama.cpp/pull/35807"
+  - "https://github.com/ggml-org/llama.cpp/pull/35094"
+  - "https://github.com/vllm-project/vllm/pull/77723"
+  - "https://github.com/s1mply-parad0x1cal/llama-cpp-navi21-optimizations"
   - "https://github.com/ROCm/rocm-systems/issues/18434"
   - "https://github.com/vllm-project/vllm/pull/75180"
   - "https://github.com/ROCm/rocm-libraries/issues/18068"
@@ -1060,3 +1075,23 @@ Compared with the domain pass of 2026-12-16 ~10:30. **No dest bump** (live **7.1
 
 Still open: TheRock#10500, rocm-libraries#17934, rocm-systems#10713, #16465, #18102, #18315, #18407 and #18455, clr#301, triton#12747, vllm#54728 (stale). Skipped: rocjitsu RDNA 3/3.5 bit-exact replay (#18600 merged, #18658), llama.cpp R9700 tensor-split load hang (#34919) and MTP regression (#34831), llama.cpp Mamba-2 SSD on RDNA3+ (#34742), Windows hipGraph hang (#18659), cast_to_f8 rounding (#18482), Triton CDNA4/gfx1250 PRs.
 
+## 2026-12-25 ~10:25: domain pass (Triton gfx10 rejected upstream; CLR idle-graph HW-queue serialization; ROCm 7.14 RCCL cuMem bug; gfx1100 hipBLASLt FP32 8x cliff & Clang 23/24 WMMA regression)
+
+Compared with the domain pass of 2026-12-17 ~10:30. **No dest bump** (live **7.14.0**). Releases unchanged (`therock-10.2`, `rocm-7.14.0`). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [triton#12747](https://github.com/triton-lang/triton/pull/12747) | **Take (compiler, gfx1030)** | **Closed unmerged** 2026-12-21 (`@AlexAUT`: upstream Triton targets CDNA and RDNA3+ only; gfx10 belongs in a fork). Permanently locks the Triton `<=3.8.x` pin (or fork) rule for gfx1030. [compiler/](../compiler/README.md) updated. |
+| [rocm-systems#19164](https://github.com/ROCm/rocm-systems/issues/19164), [#19165](https://github.com/ROCm/rocm-systems/pull/19165) | **Take (runtime)** | Idle multi-branch HIP graphs keep HW-queue refs until destroyed, biasing queue placement so unrelated streams (e.g. RCCL broadcasts) serialize on the launch stream's queue (912/912 rank steps on vLLM TP8×PP2 with 4 HW queues). Fix PR #19165 open. [runtime/](../runtime/README.md) updated. |
+| [llama.cpp#35807](https://github.com/ggml-org/llama.cpp/pull/35807) | **Take (runtime)** | `hipGraphExecUpdate` leaks kernel-argument VRAM per update until the executable is destroyed; llama.cpp switches HIP to destroy + re-instantiate. [runtime/](../runtime/README.md) updated. |
+| [rocm-systems#18109](https://github.com/ROCm/rocm-systems/pull/18109) | **Take (comms, ROCm 7.14)** | With `NCCL_CUMEM_ENABLE=1` on ROCm 7.14, cached runtime-owned cuMem fds break on close (`EBADF`) and sub-allocation `hipMalloc` buffers register DMA-BUF at offset 0 (wrong address). Keep `NCCL_CUMEM_ENABLE=0` on `base-rocm714`. [comms/](../comms/README.md) updated. |
+| [rocm-libraries#16488](https://github.com/ROCm/rocm-libraries/issues/16488), [pytorch#211094](https://github.com/pytorch/pytorch/pull/211094) | **Take (libraries, gfx1100)** | hipBLASLt FP32 GEMM on `gfx1100` is ~8x slower than rocBLAS (1.3–2.6 vs ~20 TFLOPS; fp16/bf16 fine). PyTorch PR #211094 routes default FP32 GEMM on gfx1100 back to rocBLAS. Workaround: `TORCH_BLAS_PREFER_HIPBLASLT=0` for FP32. [libraries/](../libraries/README.md) updated. |
+| [TheRock#10885](https://github.com/ROCm/TheRock/issues/10885) | **Take (compiler, gfx1100)** | Clang 23/24 loses global-load overlap in conditional-load integer WMMA chains on gfx1100 (+29.7%: 61.54 → 79.83 µs on W7900 vs Clang 22). Moving loads to a separate loop restores overlap. [compiler/](../compiler/README.md) updated. |
+| [rocm-systems#16406](https://github.com/ROCm/rocm-systems/issues/16406) | **Take (runtime, RDNA2)** | In-flight `hipMemcpyAsync` pinned H2D/D2H can silently corrupt or fault SDMA0 when KFD evicts queues on userptr invalidation (reproduced on gfx1031/gfx1032). [runtime/](../runtime/README.md) updated. |
+| [rocm-libraries#17934](https://github.com/ROCm/rocm-libraries/pull/17934) | **Merged** | MIOpen `ConvHipBwdWrW53` gfx1030 NaN fix (#17749) merged 2026-12-22 to `develop`; not in any release yet. [libraries/](../libraries/README.md) updated. |
+| [rocm-systems#19094](https://github.com/ROCm/rocm-systems/pull/19094) | Watch (comms, wave64) | `nccl_lanemask_lt()` truncated to 32-bit, breaking `ncclCoopLanes` for wave64 lanes 32–63. [comms/](../comms/README.md) noted. |
+| [TheRock#10817](https://github.com/ROCm/TheRock/issues/10817), [#10838](https://github.com/ROCm/TheRock/issues/10838) | Watch (CI / gfx900 & gfx1030) | `10.4.0a20261217` `device-gfx900` wheel passes `rocminfo` + `hipcc --offload-arch=gfx900` vector-add on real Vega 10 FE (#10817); TheRock tracking nightly Linux CI on gfx1030 via OrchestrAI runners (#10838). |
+| [vllm#77723](https://github.com/vllm-project/vllm/pull/77723), [llama.cpp#35094](https://github.com/ggml-org/llama.cpp/pull/35094) | Watch (ecosystem) | vLLM adds `num_physical_compute_units()` to separate physical CUs from RDNA WGPs (#77723, open); llama.cpp enables `--offload-compress` by default on HIP (#35094, merged 2026-12-24). |
+| [s1mply-parad0x1cal/llama-cpp-navi21-optimizations](https://github.com/s1mply-parad0x1cal/llama-cpp-navi21-optimizations) | Watch (kernels, gfx1030) | 8-commit gfx1030/Navi 21 `ggml-cuda` HIP optimization stack (FlashAttention, `v_dot8`, MMVQ/MMQ, Gated-DeltaNet; zero-spill audited across 10,304 kernels on RX 6900 XT / ROCm 7.2). Useful reference for `radiance` / `hix2`. |
+
+Still open: TheRock#10500, rocm-systems#10713, #16465, #18102, #18315, #18407, #18434, #18455, rocm-libraries#18068, vllm#75180, clr#301.

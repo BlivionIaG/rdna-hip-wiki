@@ -118,6 +118,12 @@ For us: our images (vllm-rdna-docker) do not set the variable (checked `Dockerfi
 
 For us: do not raise the P2P channel count above 2 on PCIe RDNA for alltoall-heavy work (MoE expert parallel). For hix2 and other direct-KFD P2P code, the UC multi-destination collapse is a hypothesis to measure on the V620 PLX backplanes before choosing uncached peer buffers. gfx1030 was not tested in the issue or the PR.
 
+### ROCm 7.14: `NCCL_CUMEM_ENABLE=1` breaks on cached cuMem fds and sub-allocation DMA-BUF offsets
+
+[rocm-systems#18109](https://github.com/ROCm/rocm-systems/pull/18109) (open, updated 2026-12-24) documents two ROCm 7.14 bugs when `NCCL_CUMEM_ENABLE=1`: (1) the runtime returns the same runtime-owned fd from every POSIX/DMA-BUF export of a cuMem allocation, so closing it breaks later exports/imports (`cuMemSetAccess` failure or socket `EBADF`); (2) a registered `hipMalloc` sub-allocation (not at offset 0 of its 2 MiB block) is exported as the whole buffer object and registered at offset 0, landing received network data at the wrong address. For our live `base-rocm714` stack: keep `NCCL_CUMEM_ENABLE=0` (off).
+
+Separately, [rocm-systems#19094](https://github.com/ROCm/rocm-systems/pull/19094) (open, 2026-12-25) fixes `nccl_lanemask_lt()` in `nccl_device/hip_compat.h` returning 32-bit `unsigned int` instead of 64-bit, which broke `ncclCoopLanes` ranking/broadcast/window lookup for wave64 lanes 32–63 (Watch for wave64 / `gfx900` if using RCCL device APIs).
+
 ### Unbuilt arch: init faults instead of failing
 
 [rocm-systems#15417](https://github.com/ROCm/rocm-systems/pull/15417) (open, filed 2026-11-09) says that when librccl has no device code for the running GPU arch, communicator init does not fail cleanly. `ncclInitKernelsForDevice()` ignores each failed `hipFuncGetAttributes()` query, returns success, and leaves a communicator that cannot launch a kernel; on some stacks the query itself segfaults because clr's `StatCO::GetFuncAttr` dereferences `ModuleInfo()` without the null check `StatCO::GetFunc` has. The report is gfx1103 against builds whose `GPU_TARGETS` omit it. The PR records the built targets and makes RCCL return an error naming the arch; it does not fix the clr null dereference.[^rccl15417] For us: a segfault in `hipFuncGetAttributes` under `ncclCommInitRank` on a gfx900 or gfx1030 build means checking librccl's built targets first (for example with `roc-obj-ls`), not debugging topology.

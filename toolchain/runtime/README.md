@@ -297,6 +297,14 @@ Two more ways the occupancy queries can mislead. [rocm-systems#16182](https://gi
 
 Rule: in long-running engines, launch on explicit, pooled streams, not the null stream. Do not create and destroy streams or multi-branch graphs per request.
 
+### Idle multi-branch HIP graphs pin HW queues and serialize unrelated streams
+
+[rocm-systems#19164](https://github.com/ROCm/rocm-systems/issues/19164) (open, filed 2026-12-24; fix PR [rocm-systems#19165](https://github.com/ROCm/rocm-systems/pull/19165) open): a multi-branch HIP graph pins an internal stream to a HW queue at instantiation (`GraphExecBase::CreateStreams`) and holds it until destroyed. Idle instantiated graphs still count as queue load, making the launch stream's queue look least loaded so unrelated streams (such as RCCL broadcasts/collectives) get assigned to it and serialize against the graph. Observed in vLLM TP8×PP2 with 4 HW queues (912/912 rank steps serialized). Separately, [llama.cpp#35807](https://github.com/ggml-org/llama.cpp/pull/35807) (open, 2026-12-24) notes that `hipGraphExecUpdate` allocates new kernel-argument memory on every update and only frees it when the executable is destroyed, leaking VRAM per token; llama.cpp works around this on HIP by destroying and re-instantiating graph executables instead of calling `hipGraphExecUpdate`. For `radiance` and custom HIP-graph engines: minimize live multi-branch graph count alongside collectives, and avoid repeated `hipGraphExecUpdate` calls in long-running decode loops.
+
+### RDNA2 KFD/SDMA userptr eviction can silently corrupt in-flight pinned copies
+
+[rocm-systems#16406](https://github.com/ROCm/rocm-systems/issues/16406) (open, updated 2026-12-21): an in-flight `hipMemcpyAsync` H2D or D2H using `hipHostMalloc` pinned memory can complete wrongly when KFD evicts the process's queues on a userptr invalidation (reproduced on `gfx1031`/`gfx1032`), leaving either a contiguous stale-data run (silent corruption) or an SDMA0 GCVM protection fault. Avoid mixing userptr invalidations with concurrent pinned SDMA transfers on RDNA2 until fixed.
+
 ## Hostcall: device `printf` and `assert`
 
 Device `printf` and `assert` reach the host through a hostcall buffer. The device side (ockl in device-libs) and the host side (clr) must speak the same protocol. TheRock [#8259](https://github.com/ROCm/TheRock/pull/8259) (merged 2026-10-02) turned the new hostcall implementation on by default by setting `THEROCK_USE_NEW_HOSTCALL_IMPL` to ON, which TheRock passes to both device-libs and clr; the old path stayed selectable with `=OFF`.[^tr8259] [#9021](https://github.com/ROCm/TheRock/pull/9021) (merged 2026-10-15 20:07 UTC) reverts it because it "breaks HSA and ROCGDB" (two internal P1 tickets). A reviewer wrote that it broke things on 110X and gfx90a, and that `rocgdb-gpu` tests were clean on 110X, gfx90a and gfx1151 with the revert.[^tr9021] A related TheRock PR, [#8833](https://github.com/ROCm/TheRock/pull/8833) (closed 2026-10-15 without merge), was about Triton wheels shipping an OCKL that did not match the SDK, so device-side hostcalls in Triton kernels hung.[^tr8833]
@@ -362,6 +370,10 @@ Since Linux 6.14 the `dmem` cgroup controller can cap a container's VRAM on amdg
 ## Sources
 
 - https://github.com/ROCm/rocm-systems/issues/18434
+- https://github.com/ROCm/rocm-systems/issues/19164
+- https://github.com/ROCm/rocm-systems/pull/19165
+- https://github.com/ggml-org/llama.cpp/pull/35807
+- https://github.com/ROCm/rocm-systems/issues/16406
 
 [^sys16142]: rocm-systems#16142, open, filed 2026-11-18 19:51 UTC by jeffdaily (gfx1100 occupancy vs launch table on ROCm 10.1.0 / 10.2.0a20261022 / 10.3.0a20261118 wheels, reproducer `occ_lds.hip`); comment by nigelhutch 2026-11-18 21:12 UTC (clr `hip_platform.cpp` trace, candidate diff). https://github.com/ROCm/rocm-systems/issues/16142
 [^sys3573]: rocm-systems#3573, closed 2026-11-18 20:04 UTC by nartmada ("please reopen the ticket if this issue can still be observed"); body by jhuber6 (gfx1030 repro, `--lto-partitions=1` workaround, duplicated `amdhsa.printf` notes). https://github.com/ROCm/rocm-systems/issues/3573
