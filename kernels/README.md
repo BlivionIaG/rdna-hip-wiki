@@ -42,6 +42,8 @@ Pages are grouped by topic. Each folder has its own README index; this page is t
 | [persistent/](persistent/README.md) | Persistent single-launch decode kernels (MonoKernel class): gfx1030 port plan. | 2 |
 | [overlays/](overlays/README.md) | Reviews of other gfx1030 trees we harvest from (read-only). | 2 |
 
+Radiance `libgfx1030` attention, GEMM/MoE and quant locks at tip `eff4f5a8254144088b8dc09e7aa5e664c522762d` live on [attention/radiance-window-rel-qsa.md](attention/radiance-window-rel-qsa.md), [gemm-moe/radiance-iqr-w2a8.md](gemm-moe/radiance-iqr-w2a8.md) and [quant/radiance-w4a8-w8a8-act.md](quant/radiance-w4a8-w8a8-act.md). The silicon lock is [../silicon/hip-craft/radiance-libgfx1030.md](../silicon/hip-craft/radiance-libgfx1030.md).
+
 Figures: [img/](img/) holds primary-source figures (each with caption, source and licence on the page that uses it).
 
 ## Silicon tip watermark
