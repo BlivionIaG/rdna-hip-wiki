@@ -8,7 +8,8 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123
   - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
-updated: 2026-12-07
+  - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
+updated: 2026-12-28
 ---
 # Attention
 
@@ -23,6 +24,7 @@ Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, ind
 | [kv-int8.md](kv-int8.md) | i8 load + cvt → `fdot2` | Update @ `315fcb70` (#257): INT8 prefill unchanged (same VGPR, LDS, `sdot4` counts), shared combine, `M_partial` in natural-log units.[^c-315fcb70] *Historical:* kernels built, not wired at `1dc3bac4` (RDNA_ATTN accepted auto/float16 KV only). Update @ `b473bbad`: new opt-in `int8_fp16_block` cache (#238): RDNA_ATTN decode/prefill QK via `sdot4` (PV fp32 FMA), 128-thr decode 5,544/5,704 B LDS, 10/8 WG/WGP; QSA `auto` int8 path dequantizes to half → `fdot2`. [^c-b473bbad] Update @ `32d4cd85` (#256): prefill PV is now `sdot4` on 7-bit requantized P (31,232 / 41,472 B LDS, 4 / 3 WG/WGP). [^c-32d4cd85] |
 | [qsa-prefill-rdna2.md](qsa-prefill-rdna2.md) | QK / PV `fdot2` (dense causal GQA BQ 4 × BN 16; MQA indexer 64 × 64) | **New @ `e7dce791`**: dense causal (default on, 3–5 WG/WGP), `mqa_prefill_k` (5 WG/WGP), compress SGPR spills 181 [^c-e7dce791] |
 | [triton-attention-gfx1030.md](triton-attention-gfx1030.md) | stock Triton attention baseline + ISA map | Baseline evidence @ vLLM `49fb2ee`, not tuning. FP16 only [^c-49fb2ee] |
+| [radiance-window-rel-qsa.md](radiance-window-rel-qsa.md) | radiance `libgfx1030`: window WMMA `f16` dpp8, rel f16 Q/K, QSA union GQA8, Hy4 MLA | **New @ radiance `eff4f5a8`**: occupancy lock vs `6b7e23ab` [^c-rad-attn] |
 
 ## Sources
 
@@ -35,3 +37,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-32d4cd85]: opengfx1030/vllm-rdna `rdna_extras` head [`32d4cd8589dc655794d33ea8959e54f16069f123`](https://github.com/opengfx1030/vllm-rdna/commit/32d4cd8589dc655794d33ea8959e54f16069f123) (2026-12-04 07:21 Paris, #256); range [`f860168a...32d4cd85`](https://github.com/opengfx1030/vllm-rdna/compare/f860168a8418fb6054deb66e6e1b35cc99597005...32d4cd8589dc655794d33ea8959e54f16069f123).
 [^c-315fcb70]: opengfx1030/vllm-rdna `rdna_extras` head [`315fcb7045283f8be0ee1697e64d4ca18f971042`](https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042) (2026-12-04 12:39 Paris, #257); range [`32d4cd85...315fcb70`](https://github.com/opengfx1030/vllm-rdna/compare/32d4cd8589dc655794d33ea8959e54f16069f123...315fcb7045283f8be0ee1697e64d4ca18f971042).
 [^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
+[^c-rad-attn]: opengfx1030/radiance [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d) vs [`6b7e23aba1f1060acafeb0b2e405a270679629d5`](https://github.com/opengfx1030/radiance/commit/6b7e23aba1f1060acafeb0b2e405a270679629d5). Launch bounds on the linked page.
