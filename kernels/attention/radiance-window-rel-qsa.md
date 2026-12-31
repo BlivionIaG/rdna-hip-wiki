@@ -1,82 +1,74 @@
 ---
-title: "radiance libgfx1030 attention — MLA fdot2 sink, kv_expand GEMV, MQA sparse, qk_norm_rope"
+title: "radiance libgfx1030 attention — MQA h4 fdot2, dsa_token_score 2D, MLA sink still live"
 updated: 2026-12-31
 sources:
+  - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
   - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
-  - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_sink.hip
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_kv_sink_h256.hip
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_attn_mqa_sparse_h256.hip
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_nemochonk.hip
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_mla_sink.hip
 ---
 
-# radiance libgfx1030 attention — tip `8a2249d1`
+# radiance libgfx1030 attention — tip `f8255c35`
 
-Attention-side HIP/ISA delta for radiance `libgfx1030` from `eff4f5a8254144088b8dc09e7aa5e664c522762d` to `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head][^c-base]
+Attention-side HIP/ISA delta for radiance `libgfx1030` from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `f8255c35f421ccabff3495c5b07a484db2c124e3`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head][^c-base]
 
 Radiance is Blivion's main gfx1030 engine. hix2 is the custom engine. Take / Leave below uses those two targets.
 
-## Direct `fdot2` MLA sink (PR #118)
+## MQA sparse h256 heads ≤ 4
 
-`mla_sink_fdot2_h8_kernel` is `__launch_bounds__(128)`. QK and PV use `sink_fdot2` = `__builtin_amdgcn_fdot2`. Host selects it when `wide && !last_reduce && heads % 8 == 0 && heads <= 16`. Older `mla_sink_rows` (`HG * 128`) and `mla_sink_rows_4row_win` (512) remain for the other shapes.[^f-sink]
+Host gate: `fp8 && heads <= 4` launches `mqa_sparse_h256_fp8_h4_kernel`; `!fp8 && heads <= 4` launches `mqa_sparse_h256_bf16_h4_kernel`. Both use `kThreads` 128. Wider head counts stay on `mqa_sparse_h256_kernel` `(128)` `R2D_WAVES(H8 ? 6 : 5)`.[^f-gate]
 
-Shared arrays: `sK[16][292]`, `sQ[8][288]`, `sS[4][8][16]`, `sP[8][8]`. Comment-only: 31.7 KiB LDS, `V <= 112`, `PRIV = 0`.
+FP8 h4: LDS is a union whose largest member is `o[4][4][256]` floats = 16,384 B. The same union holds the 256-entry E4M3→f16 LUT and the merge `m`/`l` tables. QK and PV call `mqa_fdot2` (`__builtin_amdgcn_fdot2`).[^f-fp8]
 
-*(Historical, `eff4f5a8`)* The previous lock listed only `mla_sink_rows` and `mla_sink_rows_4row_win`.
+BF16 h4: `sh_o[4][4][256]` + `sh_m[4][4]` + `sh_l[4][4]` = 16,512 B. No E4M3 LUT.[^f-bf16]
 
-## `kv_expand` / `kv_absorb` decode GEMV (PR #118)
+Comment-only: fp8 merge "4 WGs/CU vs 3".
 
-| Kernel | Bound | Gate |
+*(Historical, `8a2249d1`)* Only `mqa_sparse_h256_kernel` was locked.
+
+Reverted: W28B/W29A LDS shrink (`f18a888f1a`, `01bae53e96`) was undone by `8c6fc6b664`. Head is the later 16,384 B union (`85fc9da67c`).[^c-rev]
+
+## `dsa_token_score` heads=4, n=128
+
+When `h == 4 && n == 128`:[^f-dsa]
+
+| Rows | Kernel | Launch |
 |---|---|---|
-| `kv_expand_gemv_kernel` | 256 | `!absorb`, aligned, `rows <= 16`. No LDS. Prefetch weights before chain wait. `MT=16` uses two 8-row passes.[^f-exp] |
-| `kv_expand_gate_quant_gemv_kernel` | `NW * 32` | `M <= 16`, group 128 or 256. Comment `<= 2 KiB` LDS.[^f-gq] |
-| `kv_absorb_gemv_vec_kernel` | `NW * 32` | absorb, aligned, `rows <= 8`. `uint2` global loads.[^f-abs] |
-| `kv_absorb_tiled_fdot2_kernel` | `BM * 4` | absorb, aligned, `rows > 8`. Native `fdot2`. LDS `sX[BM][18]` + `sW[4][16][32]`.[^f-tile] |
-| `kv_project_wmma` | `NW * 32` when absorb | still present for the WMMA path |
-| `kv_expand_staged` | 512 | still present |
-| `kv_expand_gate_quant` | `kQThreads` | `M > 16` |
+| `>= 16` | `dsa_token_score_h4_n128_2d_kernel` | grid `((rows+7)/8, (cols+511)/512)`, block 128 |
+| `>= 5` | `dec2d<8, 2>` | grid `((rows+7)/8, (cols+255)/256)`, block 128 |
+| `>= 2` | `dec2d<4, 2>` | grid `((rows+3)/4, (cols+255)/256)`, block 128 |
+| `1` | `1lpk<1>` | grid `((cols+127)/128, rows)`, block 128, min blocks/EU 4 |
 
-`df0cbfff` comment: `MT=16` stays `<= 96` VGPRs versus 153. Comment-only.
+2D LDS: `sh_q[8][4][64]` uint32 + `sh_cf[8][4]` + `sh_lut[256]` uint16 + seq tables = 8,904 B. Inner loop is `nc_fdot2`. LUT pairs use `ds_read_u16_d16_hi`. Other `(heads, n)` still take `dsa_token_score_kernel` `(128)` with dynamic `heads * n` bytes.[^f-dsa-lds]
 
-## `attn_kv_sink_h256` (PR #118)
+`dsa_token_select` stays 256 threads. Decode split-K 12-bit path: `dsa_sel_split_p1_hist12` … `p4`. Prefill: `dsa_token_select_prefill12_kernel`.[^f-sel]
 
-Bound remains `BQ * 4`. Q is widened to f16 once; QK calls `wmma_f16` → `r2d_wmma_f16_gfx12_emu` (`v_dot2c_f32_f16_dpp`). `s_k` and `s_x` share a union. Comment-only LDS after the union: 28.7 KiB at BQ 128, 20.8 KiB at BQ 64. The header still quotes the older 176/168 VGPR and 28/37 KiB figures.[^f-kvsink]
+## Still live from `8a2249d1`
 
-## MQA sparse h256 (PR #119)
-
-New unit `r2d_attn_mqa_sparse_h256`. Kernel `__launch_bounds__(128)`, `R2D_WAVES(H8 ? 6 : 5)`. FP8 body LDS: `s_k[32 * kD]`, `s_vt[16 * 512]`. Accumulate with `wmma_bf16_raw` in native `r2d::mma` layout, then `wmma_to_gfx12`.[^f-mqa]
-
-## `qk_norm_rope` (PR #132)
-
-New `r2d_qk_norm_rope_kernel`: `__launch_bounds__(128)`, 4 waves, one wave per `(row, head)`. LDS `cs_s[512]` + `sn_s[512]` floats. Row constraints: `M <= 1024`, `mode neox`, `rotary_dim` multiple of 64, `head_dim` multiple of 32 up to 1024. Chained at `M <= 64`. Reduction is `__shfl_xor`, no DOT.[^f-qk]
-
-## Still live from `eff4f5a8`
-
-Window scalar `(256)` / WMMA `(512)`; split-KV WMMA verify gate; rel WMMA `(256, 1)`; QSA union GQA 8 `(256)` `(4, 8)`; dense h128 GQA 3/5/6 NQB rules; indexer `(128)` / tiled `(256)`.[^f-win][^f-qsa]
+Direct `fdot2` MLA sink `(128)`; zero-LDS expand GEMV; `attn_kv_sink` F16 dpp8 + union; `qk_norm_rope` `(128)`; window scalar `(256)` / WMMA `(512)`; QSA union `(256)` `(4, 8)`.[^f-live]
 
 ## Take / Leave
 
 | Item | Engine | Verdict | Timing |
 |---|---|---|---|
-| Direct `fdot2` MLA sink `(128)` | radiance | **Take** | **Now** |
-| Zero-LDS expand GEMV and absorb `uint2` / tiled `fdot2` | radiance | **Take** | **Now** |
-| `attn_kv_sink` F16 dpp8 + LDS union | radiance | **Take** | **Now** |
-| MQA sparse h256 `(128)` waves `(6,6)` / `(5,5)` | radiance | **Take** | **Now** |
-| `qk_norm_rope` one wave per `(row, head)` | radiance | **Take** | **Now** |
+| MQA h4 `(128)` 16 KiB union + native `fdot2` | radiance | **Take** | **Now** |
+| DSA h4/n128 2D / dec2d / 1lpk | radiance | **Take** | **Now** |
+| Wide MQA `(128)` waves `(6,6)` / `(5,5)` | radiance | **Take** | **Now** |
 | Same kernels as an hix2 drop-in | hix2 | **Leave** | **Now** |
-| Native `fdot2` decode attention / GEMV ideas | hix2 | **Import** | **Later** |
-| Comment-only VGPR, LDS and microsecond figures | radiance / hix2 | **Leave** | **Dead** |
+| Native `fdot2` h4 sparse attention | hix2 | **Import** | **Later** |
+| W28B LDS shrink | radiance | **Leave** | **Dead** |
+| Comment-only VGPR, LDS WG counts and speedup figures | radiance / hix2 | **Leave** | **Dead** |
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
-[^c-base]: opengfx1030/radiance [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d).
-[^f-sink]: `libgfx1030/r2d_mla_sink.hip` L1120-L1154, L1866-L1881 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_sink.hip#L1133-L1154
-[^f-exp]: `libgfx1030/r2d_mla_kv_bf16.hip` L992-L1062, L1200-L1214 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L998-L1024
-[^f-gq]: same file L648-L656, L1397-L1420. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L648-L656
-[^f-abs]: same file L798-L822, L1133-L1153. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L798-L822
-[^f-tile]: same file L900-L910, L1165-L1182. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L900-L910
-[^f-kvsink]: `libgfx1030/r2d_attn_kv_sink_h256.hip` L40-L41, L141-L142, L183-L193, L301-L309 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_kv_sink_h256.hip#L183-L193
-[^f-mqa]: `libgfx1030/r2d_attn_mqa_sparse_h256.hip` L64-L65, L361-L362, L1270-L1285 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_mqa_sparse_h256.hip#L1284-L1285
-[^f-qk]: `libgfx1030/r2d_qk_norm_rope.hip` L40-L42, L76-L82 and `r2d_rows.cpp` L1961-L1965 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_qk_norm_rope.hip#L76-L82
-[^f-win]: `libgfx1030/r2d_attn_paged_window_impl.h` L1386-L1412 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_paged_window_impl.h#L1386-L1402
-[^f-qsa]: `libgfx1030/r2d_attn_paged_gqa8.hip` L575-L576, L735-L736 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_paged_gqa8.hip#L735-L736
+[^c-head]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3).
+[^c-base]: opengfx1030/radiance [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
+[^f-gate]: `libgfx1030/r2d_attn_mqa_sparse_h256.hip` L64-L65, L1284-L1285, L2415-L2425 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_attn_mqa_sparse_h256.hip#L2415-L2425
+[^f-fp8]: same file L1452-L1453, L1479-L1493, L1699-L1702. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_attn_mqa_sparse_h256.hip#L1479-L1493
+[^f-bf16]: same file L1882-L1889. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_attn_mqa_sparse_h256.hip#L1882-L1889
+[^c-rev]: [`8c6fc6b6649c5364b398ab411fb3dd0e282dc373`](https://github.com/opengfx1030/radiance/commit/8c6fc6b6649c5364b398ab411fb3dd0e282dc373); [`85fc9da67c69e1d3ad35da745ffdfc10b4fa89dc`](https://github.com/opengfx1030/radiance/commit/85fc9da67c69e1d3ad35da745ffdfc10b4fa89dc).
+[^f-dsa]: `libgfx1030/r2d_nemochonk.hip` L4855-L4886 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_nemochonk.hip#L4855-L4886
+[^f-dsa-lds]: same file L1030-L1031, L1055-L1056, L1073-L1085, L1606. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_nemochonk.hip#L1073-L1085
+[^f-sel]: same file L2008, L2440, L3875. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_nemochonk.hip#L2008
+[^f-live]: Previous lock re-checked at `f8255c35f421ccabff3495c5b07a484db2c124e3` in `r2d_mla_sink.hip`, `r2d_mla_kv_bf16.hip`, `r2d_attn_kv_sink_h256.hip`, `r2d_qk_norm_rope.hip`, `r2d_attn_paged_window_impl.h`, `r2d_attn_paged_gqa8.hip`.
