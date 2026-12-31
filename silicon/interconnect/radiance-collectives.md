@@ -1,93 +1,98 @@
 ---
-title: "radiance libgfx1030 collectives — junction mailbox, JuncSplit, Q4/Q6 opt-in, 8-rank fence"
+title: "radiance libgfx1030 collectives — TP4 fused AR+norm/wres, P2P fallbacks, coded nb_c 8/16"
 updated: 2026-12-31
 sources:
+  - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
   - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
-  - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_ihc_junction.hip
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_entry.hip
-  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_twoshot_4rank_coded_u4.h
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip
+  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_latent_moe.h
 ---
 
-# radiance libgfx1030 collectives — tip `8a2249d1`
+# radiance libgfx1030 collectives — tip `f8255c35`
 
-Collective and AQL delta for radiance from `eff4f5a8254144088b8dc09e7aa5e664c522762d` to `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. This page is the radiance `libgfx1030` path. The vLLM `rdna_ar` lock stays on [rdna-allreduce.md](rdna-allreduce.md). No throughput numbers. Parent lock: [../hip-craft/radiance-libgfx1030.md](../hip-craft/radiance-libgfx1030.md).[^c-head]
+Collective and AQL delta for radiance from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `f8255c35f421ccabff3495c5b07a484db2c124e3`. This page is the radiance `libgfx1030` path. The vLLM `rdna_ar` lock stays on [rdna-allreduce.md](rdna-allreduce.md). No throughput numbers. Parent lock: [../hip-craft/radiance-libgfx1030.md](../hip-craft/radiance-libgfx1030.md).[^c-head]
 
 Radiance is the main gfx1030 engine. hix2 drives KFD AQL directly.
 
-## Host mailbox on the 4-rank iHC junction (PR #118, `2c9158fc`)
+## TP4 fused AR + RMSNorm + Hadamard + i8g
 
-*(Historical, `eff4f5a8254144088b8dc09e7aa5e664c522762d`)* The previous lock recorded fused MHC host mailbox without `in->host`. The 4-rank iHC junction entry still required `in->host` for `use_host_mb`.
+`ar_rmsnorm_had_quant_i8g_4rank` launches with `r2d_act_threads(M, n)`: 1024 when `M <= 32`, else 512 or 256 by the K/M limits in `r2d_common.h`. A chained launch sets `kR2dArFenceAgent` before the kernel.[^f-arln]
 
-At head, `r2d_rad_ar_rmsnorm_ihc_junction_4rank` sets `use_host_mb` from `shared_host_mb && my_scratch_host && j.M * j.r.n * 2 <= host_slot_bytes`. A mailbox launch keeps the link hold (`early_x = 0`). The row is now on the host-twin / collective list.[^f-mb][^c-mb]
+Host mailbox on this family: `!in->host && shared_host_mb && my_scratch_host && msg_bytes <= host_slot_bytes` on the wres fuse; `ar_rmsnorm_4rank` uses the same `!in->host` mailbox test.[^f-mb]
 
-Inside the kernel, `shared_mb` is `peers.scratch[0] == my_base`. The mailbox path stores plain `int4`. The P2P path walks `kOff[NPEERS] = {1, 3, 2}` and stores with `r2d_ar_store_nt_i4`. Launch bound stays `kThreads` 512.[^f-nt]
+## `ar_rmsnorm_4rank` fallback
 
-`PRIV=0` is a commit-title claim. The junction source has no `PRIV` token. Unverified without an ELF dump.
+New 4-rank AR+RMSNorm. If `M > 64` or `M*K/8 > slot16`, the entry runs oneshot 4-rank exact AR, then `add_rmsnorm` or `rmsnorm`. Otherwise it launches `ar_rmsnorm_4rank_kernel` with `r2d_act_threads`.[^f-arrms]
 
-## JuncSplit row-split (`e4a4de11`)
+## `ar_wres_write_read_had_quant_i8g_4rank`
 
-`kSplitRows = 8`. When `junc_split && j.tail && M <= 8 && nb == M && max_split_blocks >= 2 * M`, `parts` starts at 16 and halves until `M * parts <= max_split_blocks`. The split kernel launches `M * parts` blocks of 512. Block `sub == 0` runs the AR handshake; other subs prefetch their `fn` slice. Comment-only: 384 KiB `fn` matrix. `max_split_blocks` is `min(single_card ? 16 : 32, max_blocks)`.[^f-split]
+World must be 4. Threads: 512 when `n >= 3072`, else 256. Dynamic LDS is `ports * n * sizeof(uint16_t)` and is rejected above 32,768 B.[^f-wres-k]
 
-## Q6 / Q4 HOST_BCAST + shard_w + WRES (`a717d100`, `d93c0008`)
+Host decode fuse (`can_fuse`): `M <= 64`, message fits the slot, `ports * n * 2 <= 32768`, and either host mailbox or `M*n <= 65536` within `max_numel`.[^f-fuse]
 
-New templates on `r2d_ar_twoshot_4rank_coded_u4.h`: `twoshot_4rank_q6_kernel` and `twoshot_4rank_q4_kernel`, each with `HOST_BCAST` and `WRES` parameters. Source comments name Q6 as 6.25-bit and Q4 as 4.25-bit single-uint4 encodings.
+If that fails, prefill coded fuse (`can_coded_fuse`) requires device P2P coarse scratch, `M*n >= 65536`, `chain == 0`, `n` multiple of 64, `n/8 <= 512`. Coarse `nb_c` is `overlap==1 ? 8 : 16`. Assemble+read uses the returned `nb_local`.[^f-coded]
 
-Dispatch is opt-in and gated:
+If coded fuse also fails: `ar_wres_write_4rank` then `wres_read_had_quant_i8g` or the dual read.[^f-unfused]
 
-- Q4: `use_wres && q4_prefill_enabled() && n_elem >= 131072` and the slot fits. `q4_prefill_enabled` is true only when `RADIANCE_AR4_PREFILL_Q4` is exactly `1`.
-- Q6: the same shape with `RADIANCE_AR4_PREFILL_Q6`.
-- Comment: decode stays exact.
+`nb` on the fused decode launch is capped at 16 when `chain && M <= 32`, else 32.[^f-nb]
 
-Default build leaves both env vars unset, so the live 4-rank path stays the existing coded / exact kernels. Host-broadcast on the older coded path is `in->host && host_bcast != 0` (launch parameter default 1).[^f-q][^f-hostbcast]
+## `ar_wres_write_4rank` paths
 
-## Chained 8-rank / wide two-shot fence (`bc71ea04`)
+1. Oneshot / host-mailbox when the message fits (`M*n <= 65536` or host slot). Host mailbox with default nblocks and `words16 <= 512` uses `nb=1`, `nt=512`.
+2. Coarse coded two-shot when `!host`, coarse scratch exists, `M*n >= 65536`, `chain==0`. `nb_c = overlap ? 8 : 16`.
+3. Else the older coded kernel, default `nb = overlap ? 8 : 32`, 256 threads.[^f-w4]
 
-Chained `r2d_r4dchain_ar_twoshot_wide_exact` now calls `r2d_ar_aql_next_fence(st, kR2dArFenceAcqSys)` before the launch. Oneshot 4-rank and 8-rank exact entries pass `ar_chain(a, c.numel)` instead of the raw `chain` flag.[^f-fence]
+## Arch fallbacks
 
-## TP8 decode prefetch WGP budget (`a727ff9c`)
+Mistral-Large-5 declares `ar_rmsnorm_had_quant_i8g` only when the latent is int8-fed and rotated. If the optional declare fails, it emits `decl_all_reduce` plus the latent norm. Comment names non-P2P host and rad-kbench.[^f-arch]
 
-Host declare in `arch/qwen4exp_fp8/qwen4exp_fp8.cpp`, not a kernel. At `world >= 8`, `ar8_nb(rows) = clamp((rows * n_embd * esize / 16) / 1400, 4, 16)`, matching `nb_for`. Prefetch block counts are capped so concurrent prefetch plus `ar8_nb` stays at most 35. `nb_for` comment says the arch mirror must stay in sync.[^f-wgp]
+Wide-residual fuse requires world 2 or 4, exact wire, and a declared `ar_wres_write_read_had_quant_i8g`. Otherwise the junction writes then reads with the unfused ops.[^f-wide]
 
-## Still live from `eff4f5a8`
+## Reverts (not live)
 
-- Fused MHC `use_host_mb`: `shared_host_mb && my_scratch_host && tail_nbt == 0 && rows * n * 2 <= host_slot_bytes`.[^f-mhc]
-- Three-rank lane `tArTs3Lane`: `nblocks` default 4, `nthreads` 1024; entry clamps `nblocks` to 4 when `overlap == 1`.[^f-lane]
-- `r2d_ar3_auto_pieces`: `< 262144 → 1`, `< 524288 → 2`, `< 1048576 → 4` if lane else `8`, else `16`.[^f-pieces]
-- Gather-4 pack `nb_local = tot16 < 72 ? tot16 : 72`, block 512. Fine and coarse `kOff = {1, 3, 2}`.[^f-pack]
-- AQL `module_load` retries twice under `g_hsa_load_mu`.[^f-aql]
-- `qsa_use` still lives on `rad_block_attn_gated_q.h`. `world == 3` still keeps `pipe_on` false.[^f-span]
-- libgeneric 1024-thread decode joins still require `gcnArchName` `gfx1030`.[^f-deep]
+| SHA | What was reverted | Head |
+|---|---|---|
+| `533c70714b68de08cfe943166d5b9895e371b60c` | host-mailbox `nblocks` cap 1/2/4/8 on the fused wres row | no cap[^c-mb] |
+| `21f36e6807a7eea59df68682a10bfc8f267cb01a` | W12B coded4 prefill fusion | later coded assemble path is a different body[^c-w12] |
+| `c17fa32d895aa88bc7021e15ed0b91a3919ccba5` | `nb_c` 16/32 | 8/16[^c-nbc] |
+| `9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5` | coded4 `sh_wcoef` / `ns==3` unroll | unroll gone[^c-w19] |
+| `30087a6f77972f6b555ff98afb8a4c3b612ff894` | coded4 self-B move | not live[^c-w28] |
+
+## Still live from `8a2249d1`
+
+Junction host mailbox without `in->host`; P2P `{1,3,2}` NT stores; JuncSplit; opt-in Q4/Q6; chained 8-rank acquire-system fence; TP8 prefetch WGP cap; three-rank lane clamp; gather pack 72 × 512; AQL load retry.[^f-live]
 
 ## Take / Leave
 
 | Item | Engine | Verdict | Timing |
 |---|---|---|---|
-| Junction host mailbox without `in->host` | radiance | **Take** | **Now** |
-| P2P `{1,3,2}` NT stores on that junction | radiance | **Take** | **Now** |
-| JuncSplit `M <= 8` row split | radiance | **Take** | **Now** |
-| Opt-in Q4/Q6 WRES prefill AR | radiance | **Take** | **Later** |
-| Chained wide two-shot acquire-system fence | radiance | **Take** | **Now** |
-| TP8 prefetch WGP cap from `ar8_nb` | radiance | **Take** | **Now** |
+| TP4 fused AR+norm / wres with P2P and host-mailbox | radiance | **Take** | **Now** |
+| Decode fuse `M<=64`; prefill coded fuse `M*n>=65536` | radiance | **Take** | **Now** |
+| Unfused AR + read fallback | radiance | **Take** | **Now** |
+| Coarse `nb_c` 8/16 | radiance | **Take** | **Now** |
 | Same HIP collective runtime as an hix2 change | hix2 | **Leave** | **Now** |
-| Mailbox / NT-store / WGP-budget ideas | hix2 | **Import** | **Later** |
-| Comment multipliers, PRIV claims, PR timings | radiance / hix2 | **Leave** | **Dead** |
+| Mailbox / fuse / fallback ideas | hix2 | **Import** | **Later** |
+| Reverted nblocks cap, W12B, `nb_c` 16/32 | radiance | **Leave** | **Dead** |
+| Comment multipliers and PR timings | radiance / hix2 | **Leave** | **Dead** |
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b). Base [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d).
-[^c-mb]: commit [`2c9158fc48675ecc77107c419f7d3ba01e5c14aa`](https://github.com/opengfx1030/radiance/commit/2c9158fc48675ecc77107c419f7d3ba01e5c14aa).
-[^f-mb]: `libgfx1030/r2d_ar_entry.hip` L3171-L3190 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_entry.hip#L3171-L3173
-[^f-nt]: `libgfx1030/r2d_ar_ihc_junction.hip` L208, L238-L266 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_ihc_junction.hip#L250-L266
-[^f-split]: `libgfx1030/r2d_ihc.h` L41, L358 and `r2d_ar_ihc_junction.hip` L311-L315, L494-L505; `r2d_ar_entry.hip` L3174; commit [`e4a4de11345ded178e960199771fbf5472e16eab`](https://github.com/opengfx1030/radiance/commit/e4a4de11345ded178e960199771fbf5472e16eab). https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_ihc_junction.hip#L494-L505
-[^f-q]: `libgfx1030/r2d_ar_twoshot_4rank_coded_u4.h` L473-L475, L812-L814, L1103-L1116, L1187, L1213 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_twoshot_4rank_coded_u4.h#L1187-L1213
-[^f-hostbcast]: `libgfx1030/r2d_ar_entry.hip` L1607-L1608 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_entry.hip#L1607-L1608
-[^f-fence]: `libgfx1030/r2d_ar_twoshot_Nrank_exact.hip` L338-L346 and `r2d_ar_entry.hip` L1499, L1519; commit [`bc71ea046c48ca6fa5e614143f1c8ebdfcad374d`](https://github.com/opengfx1030/radiance/commit/bc71ea046c48ca6fa5e614143f1c8ebdfcad374d). https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_twoshot_Nrank_exact.hip#L340-L346
-[^f-wgp]: `arch/qwen4exp_fp8/qwen4exp_fp8.cpp` L145-L148, L2099-L2120 and `libgfx1030/r2d_ar_entry.hip` L804-L814; commit [`a727ff9c02eaecffe7dfc8d837aa1a786f2c5487`](https://github.com/opengfx1030/radiance/commit/a727ff9c02eaecffe7dfc8d837aa1a786f2c5487). https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/arch/qwen4exp_fp8/qwen4exp_fp8.cpp#L2099-L2120
-[^f-mhc]: `libgfx1030/r2d_ar_entry.hip` L2980-L2986 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_entry.hip#L2980-L2982
-[^f-lane]: `libgfx1030/r2d_rows.cpp` L2267-L2270 and `r2d_ar_entry.hip` L1555-L1556 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_rows.cpp#L2267-L2270
-[^f-pieces]: `libgfx1030/r2d_ar_shards.h` L70-L75 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_shards.h#L70-L75
-[^f-pack]: `libgfx1030/r2d_ar_gather_Nrank.hip` L375, L669-L671 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_ar_gather_Nrank.hip#L669-L671
-[^f-aql]: `core/device/aql.cpp` L576-L591 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/core/device/aql.cpp#L590-L591
-[^f-span]: `arch/qwen4exp_fp8/qwen4exp_fp8.cpp` L1301 and `arch/common/rad_block_attn_gated_q.h` L263 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/arch/qwen4exp_fp8/qwen4exp_fp8.cpp#L1301
-[^f-deep]: `libgeneric/gen_chain.h` L109-L115 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgeneric/gen_chain.h#L109-L115
+[^c-head]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
+[^f-arln]: `libgfx1030/r2d_fused_quant_fp8.hip` L1485-L1486, L1542-L1543 and `r2d_common.h` L329-L332 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip#L1542-L1543
+[^f-mb]: `libgfx1030/r2d_ar_entry.hip` L2269-L2270 and L3206-L3207. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3206-L3207
+[^f-arrms]: same file L2235-L2295. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L2274-L2295
+[^f-wres-k]: `libgfx1030/r2d_fused_quant_fp8.hip` L2231, L2620-L2635. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip#L2635
+[^f-fuse]: `libgfx1030/r2d_ar_entry.hip` L3209-L3211. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3209-L3211
+[^f-coded]: same file L3214-L3279. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3214-L3279
+[^f-unfused]: same file L3303-L3350. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3303-L3324
+[^f-nb]: same file L3402-L3406. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3402-L3406
+[^f-w4]: same file L3048-L3125. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3048-L3096
+[^f-arch]: `arch/mistrallarge5/rad_block_latent_moe.h` L878-L966 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_latent_moe.h#L955-L966
+[^f-wide]: `arch/mistrallarge5/rad_block_wide_resid.h` L337-L345, L404-L410. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_wide_resid.h#L337-L345
+[^c-mb]: [`533c70714b68de08cfe943166d5b9895e371b60c`](https://github.com/opengfx1030/radiance/commit/533c70714b68de08cfe943166d5b9895e371b60c).
+[^c-w12]: [`21f36e6807a7eea59df68682a10bfc8f267cb01a`](https://github.com/opengfx1030/radiance/commit/21f36e6807a7eea59df68682a10bfc8f267cb01a).
+[^c-nbc]: [`c17fa32d895aa88bc7021e15ed0b91a3919ccba5`](https://github.com/opengfx1030/radiance/commit/c17fa32d895aa88bc7021e15ed0b91a3919ccba5). Head L3096 / L3279.
+[^c-w19]: [`9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5`](https://github.com/opengfx1030/radiance/commit/9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5).
+[^c-w28]: [`30087a6f77972f6b555ff98afb8a4c3b612ff894`](https://github.com/opengfx1030/radiance/commit/30087a6f77972f6b555ff98afb8a4c3b612ff894).
+[^f-live]: Previous collectives lock re-checked at `f8255c35` in `r2d_ar_entry.hip`, `r2d_ar_ihc_junction.hip`, `r2d_ar_twoshot_4rank_coded_u4.h`, `r2d_ar_twoshot_Nrank_exact.hip`.

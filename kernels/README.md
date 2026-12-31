@@ -21,7 +21,8 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/315fcb7045283f8be0ee1697e64d4ca18f971042
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
   - https://github.com/opengfx1030/vllm-rdna/commit/c534871d9f5023874f28d1007b82b4fbdc04dfba
-updated: 2026-12-08
+  - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
+updated: 2026-12-31
 ---
 # Kernels
 
@@ -36,13 +37,13 @@ Pages are grouped by topic. Each folder has its own README index; this page is t
 | [quant/](quant/README.md) | Weight/activation format contracts: pack, dequant, which DOT. | 18 |
 | [gemm-moe/](gemm-moe/README.md) | Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. | 7 |
 | [attention/](attention/README.md) | Attention-side kernels: stock Triton baseline, KV INT8, Sage QK, sparse MLA, indexer. | 7 |
-| [linear-attn/](linear-attn/README.md) | Linear-attention / recurrent kernels: GDN decode + prefill, opt-in LeapQuant INT8 GDN state, causal conv1d, FlashKDA. | 5 |
+| [linear-attn/](linear-attn/README.md) | Linear-attention / recurrent kernels: GDN decode + prefill, opt-in LeapQuant INT8 GDN state, causal conv1d, FlashKDA, radiance GDP chunk. | 6 |
 | [aot-glue/](aot-glue/README.md) | Small HIP glue that replaces Triton JIT: RMSNorm, AOT list. | 3 |
 | [models/](models/README.md) | Model-specific HIP glue (one page per model family). | 5 |
 | [persistent/](persistent/README.md) | Persistent single-launch decode kernels (MonoKernel class): gfx1030 port plan. | 2 |
 | [overlays/](overlays/README.md) | Reviews of other gfx1030 trees we harvest from (read-only). | 2 |
 
-Radiance `libgfx1030` attention, GEMM/MoE and quant locks at tip `8a2249d1a401a6bc64e847128a8f99cbce9b789b` live on [attention/radiance-window-rel-qsa.md](attention/radiance-window-rel-qsa.md), [gemm-moe/radiance-iqr-w2a8.md](gemm-moe/radiance-iqr-w2a8.md) and [quant/radiance-w4a8-w8a8-act.md](quant/radiance-w4a8-w8a8-act.md). The silicon lock is [../silicon/hip-craft/radiance-libgfx1030.md](../silicon/hip-craft/radiance-libgfx1030.md). The previous lock at `eff4f5a8254144088b8dc09e7aa5e664c522762d` is historical.
+Radiance `libgfx1030` attention, GEMM/MoE, quant and GDP locks at tip `f8255c35f421ccabff3495c5b07a484db2c124e3` live on [attention/radiance-window-rel-qsa.md](attention/radiance-window-rel-qsa.md), [gemm-moe/radiance-iqr-w2a8.md](gemm-moe/radiance-iqr-w2a8.md), [quant/radiance-w4a8-w8a8-act.md](quant/radiance-w4a8-w8a8-act.md) and [linear-attn/radiance-gdp-chunk.md](linear-attn/radiance-gdp-chunk.md). The silicon lock is [../silicon/hip-craft/radiance-libgfx1030.md](../silicon/hip-craft/radiance-libgfx1030.md). The previous lock at `8a2249d1a401a6bc64e847128a8f99cbce9b789b` is historical.
 
 Figures: [img/](img/) holds primary-source figures (each with caption, source and licence on the page that uses it).
 
