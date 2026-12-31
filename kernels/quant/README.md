@@ -22,7 +22,8 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
   - https://github.com/opengfx1030/vllm-rdna/commit/c534871d9f5023874f28d1007b82b4fbdc04dfba
   - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
-updated: 2026-12-28
+  - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
+updated: 2026-12-31
 ---
 # Quant formats
 
@@ -48,7 +49,7 @@ Weight/activation format contracts: pack, dequant, which DOT. Back to the [kerne
 | [rocmfpx.md](rocmfpx.md) | codebook10 `perm` → i8 → `sdot4` | Later. llama.cpp GGUF, not a vLLM port |
 | [rdna-hint-flex.md](rdna-hint-flex.md) | per-row INT2/4/8 + block (lo, step) → `fdot2` (F16) or `sdot4` (I8) | **Live, opt-in format** @ `b7402893`: F16 GEMV decode, dequant + rocBLAS prefill default, fused GEMM and I8 prefill opt-in / op-only, routed experts [^c-b740-hf] Five TP = 1 27B dense prefill slots (#231); v4 split out as `--quantization hi2` (`hi2_rdna2.cu`, #240) @ `b473bbad`. [^c-b473bbad] At `8b61c6ae`: v3.2 untouched; `hi2` gains clamped SwiGLU mode and generic `HI2MoEMethod` (Hy4) [^c-8b61c6ae]. |
 | [exl3.md](exl3.md) | trellis state → 3-inst → `fdot2` | Later. mul1 + K=1..8 + `exl3_project_rdna2` @ `30b0bd4e`; cb 0/1/2 all dispatch at `1dc3bac4`; decode-once v3 GEMM (`__launch_bounds__(128)`, gfx103x, bits 3/4/6, M ≤ 64) @ `c2cbf004` / `0835e3cb` / `f419d8d6`, unchanged at `64d59b89`. Occupancy + W4 first [^c-30b0bd4e][^f-30b0bd4e-exl3-dot2-dense-cu][^qtip][^c-c2cbf004] |
-| [radiance-w4a8-w8a8-act.md](radiance-w4a8-w8a8-act.md) | radiance W4A8/W8A8 `sdot4` WMMA after A-tile unshuffle; Hy4 i8 quant | **New @ radiance `eff4f5a8`**: `[Q0,Q2,Q1,Q3]` unshuffle, dpp8 WMMA, default QK `fdot2` [^c-rad-quant] |
+| [radiance-w4a8-w8a8-act.md](radiance-w4a8-w8a8-act.md) | radiance W4A8/W8A8 `sdot4` WMMA; FP8 `g32`; MXFP4 `a_group` 32; `gelu_tanh` | **Lock @ radiance `8a2249d1`**: `quant_act_fp8_g32`, pow2 E4M3, gated `gelu_tanh` [^c-rad-quant] |
 
 Do not conflate W8A16 / W8A16-FP8 / W8A8-FP8 (`fdot2`) with spec W8A8 INT8 (`sdot4`).
 
@@ -74,4 +75,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-b71ef50a]: opengfx1030/vllm-rdna `rdna_extras` head [`b71ef50a`](https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af) (squash of #261, 2026-12-03 12:09 Paris); range [`01ff11c8...b71ef50a`](https://github.com/opengfx1030/vllm-rdna/compare/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0...b71ef50a066e479418fb64b106e26174e2f067af).
 [^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
 [^c-c534871d]: opengfx1030/vllm-rdna `rdna_extras` head [`c534871d9f5023874f28d1007b82b4fbdc04dfba`](https://github.com/opengfx1030/vllm-rdna/commit/c534871d9f5023874f28d1007b82b4fbdc04dfba), "feat(rdna2): add HI2 v6.0 u24-trellis quantization & gfx1030 HIP kernels (#270)", committed 2026-12-08 13:49 Europe/Paris; range [`e7dce791...c534871d`](https://github.com/opengfx1030/vllm-rdna/compare/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5...c534871d9f5023874f28d1007b82b4fbdc04dfba) = `b3a6cade` (CI only) + #270. Box clang 17 counts on [kernels/quant/hi2-v6.md](hi2-v6.md).
-[^c-rad-quant]: opengfx1030/radiance [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d) vs [`6b7e23aba1f1060acafeb0b2e405a270679629d5`](https://github.com/opengfx1030/radiance/commit/6b7e23aba1f1060acafeb0b2e405a270679629d5). Launch bounds on the linked page.
+[^c-rad-quant]: opengfx1030/radiance [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b) vs [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d). Launch bounds on the linked page.

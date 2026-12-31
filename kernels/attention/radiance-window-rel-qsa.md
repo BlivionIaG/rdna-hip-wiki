@@ -1,95 +1,82 @@
 ---
-title: "radiance libgfx1030 attention — window WMMA, rel f16, QSA GQA8, Hy4 MLA"
-updated: 2026-12-28
+title: "radiance libgfx1030 attention — MLA fdot2 sink, kv_expand GEMV, MQA sparse, qk_norm_rope"
+updated: 2026-12-31
 sources:
+  - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
   - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
-  - https://github.com/opengfx1030/radiance/commit/6b7e23aba1f1060acafeb0b2e405a270679629d5
-  - https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h
-  - https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_rel.hip
-  - https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_gqa8.hip
+  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_sink.hip
+  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip
+  - https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_kv_sink_h256.hip
 ---
 
-# radiance libgfx1030 attention — tip `eff4f5a8`
+# radiance libgfx1030 attention — tip `8a2249d1`
 
-Attention-side HIP/ISA delta for radiance `libgfx1030` from `6b7e23aba1f1060acafeb0b2e405a270679629d5` to `eff4f5a8254144088b8dc09e7aa5e664c522762d`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head][^c-base]
+Attention-side HIP/ISA delta for radiance `libgfx1030` from `eff4f5a8254144088b8dc09e7aa5e664c522762d` to `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head][^c-base]
 
 Radiance is Blivion's main gfx1030 engine. hix2 is the custom engine. Take / Leave below uses those two targets.
 
-## Windowed WMMA (PR #56, #58, #63)
+## Direct `fdot2` MLA sink (PR #118)
 
-Scalar kernels stay `__launch_bounds__(256)`. WMMA kernels are `__launch_bounds__(512)`.[^f-launch]
+`mla_sink_fdot2_h8_kernel` is `__launch_bounds__(128)`. QK and PV use `sink_fdot2` = `__builtin_amdgcn_fdot2`. Host selects it when `wide && !last_reduce && heads % 8 == 0 && heads <= 16`. Older `mla_sink_rows` (`HG * 128`) and `mla_sink_rows_4row_win` (512) remain for the other shapes.[^f-sink]
 
-| HD | `WGeo` rows `R` | slices `NS` | K-row bytes `KS` |
-|---|---|---|---|
-| 256 | 128 | 2 | 528 |
-| 512 | 64 | 4 | 1040 |
+Shared arrays: `sK[16][292]`, `sQ[8][288]`, `sS[4][8][16]`, `sP[8][8]`. Comment-only: 31.7 KiB LDS, `V <= 112`, `PRIV = 0`.
 
-`R`, `NS` and `KS` follow `WGeo<HD>` at head: `DQ = 128` for these heads, `NS = HD/DQ`, `RG = 16/NS`, `R = RG*16`, `KS = HD*2+16`, `VS = 48`.[^f-wgeo]
+*(Historical, `eff4f5a8`)* The previous lock listed only `mla_sink_rows` and `mla_sink_rows_4row_win`.
 
-Head_dim ≥ 256 sets `WIDE`. With `KV8 != 0`, `VH` is true, `VPAD = 32`, and V staging uses 16 items per chunk group. Q/K and P/V run as f16 through `DT16<1>`.[^f-wide]
+## `kv_expand` / `kv_absorb` decode GEMV (PR #118)
 
-A key tile wholly inside the visible range, causal bound and window takes the interior path and skips the per-key mask.[^f-mask]
-
-Prefill WMMA launches when the step is not a tree or shared anchor, longest query ≥ 64, rows ≥ `n_seq * 32`, and Q/O are 16-byte aligned. Block is 512.[^f-prefill]
-
-Split-KV WMMA verify is compiled only for `HD == 512 && GQA == 8 && KV8 != 0`. The host rule also requires one sequence, 2..8 rows, `rows * gqa <= 64`, `n_split > 1`, and aligned Q/O. A single row stays on the scalar kernel.[^f-pick]
-
-## Relative attention (PR #71, #72)
-
-`rel_wmma_kernel` is `__launch_bounds__(256, 1)`. `kWThreads = 256`, `kWBQ = 128`, `kWKS = 272`, `kWVS = 48`. The source comment says Q, K, P and V enter the WMMA as f16, with an int8 K converted by the packed path. Prefill WMMA requires alignment and `qmax >= 32 && rows >= n_seq * 16`.[^f-rel]
-
-## QSA union GQA 8 (PR #70)
-
-`r2d_attn_paged_h256_gqa8_bs4.hip` defines `G8_UNION 1`. The union kernel remains `(256)` and `waves_per_eu(4, 8)`. `kG8UnionR` includes GQA 8. `SPILL_ACC_LDS` stays false for GQA 8 because `R_QH` is 4. Default integer-Q macro `R2D_KVR_INT_QK` is 0, so the live QK path is `fdot2`.[^f-qsa]
-
-## Dense h128 GQA 3/5/6 (PR #82)
-
-`r2d_attn_ps_kernel` bound is `NQB * GQA * 32`. Head dispatch: GQA 3 and 4 use NQB 4 when `max_q >= 2048 * num_seqs`, else NQB 2; GQA 5 and 6 use NQB 1.[^f-gen]
-
-## Hy4 MLA, sink, indexer (PR #76, #87)
-
-New units use `r2d_hy4_wmma.h` (gfx12 layout, dpp8).[^f-hy4]
-
-| Kernel | Bound | Source |
+| Kernel | Bound | Gate |
 |---|---|---|
-| `mla_sink_rows` | `HG * 128` | `r2d_mla_sink.hip` L815 |
-| `mla_sink_rows_4row_win` | 512 | same file L842 |
-| `kv_project_wmma` | 128 | `r2d_mla_kv_bf16.hip` L339 |
-| `kv_expand_staged` | 512 | same file L360-L363 |
-| `kv_expand_gate_quant` | 1024 | same file L485, L641 |
-| `attn_kv_sink_kernel<BQ>` | `BQ * 4` | `r2d_attn_kv_sink_h256.hip` L78, L190 |
-| `idx_score_kernel` | 128 | `r2d_idx_score_bf16.hip` L52, L243 |
-| `idx_score_tile_kernel` | 256 | same file L57, L256 |
+| `kv_expand_gemv_kernel` | 256 | `!absorb`, aligned, `rows <= 16`. No LDS. Prefetch weights before chain wait. `MT=16` uses two 8-row passes.[^f-exp] |
+| `kv_expand_gate_quant_gemv_kernel` | `NW * 32` | `M <= 16`, group 128 or 256. Comment `<= 2 KiB` LDS.[^f-gq] |
+| `kv_absorb_gemv_vec_kernel` | `NW * 32` | absorb, aligned, `rows <= 8`. `uint2` global loads.[^f-abs] |
+| `kv_absorb_tiled_fdot2_kernel` | `BM * 4` | absorb, aligned, `rows > 8`. Native `fdot2`. LDS `sX[BM][18]` + `sW[4][16][32]`.[^f-tile] |
+| `kv_project_wmma` | `NW * 32` when absorb | still present for the WMMA path |
+| `kv_expand_staged` | 512 | still present |
+| `kv_expand_gate_quant` | `kQThreads` | `M > 16` |
 
-Indexer tiled form runs when `M >= 256` or (`M >= 4` and `out_cols >= 2048`).[^f-idx]
+`df0cbfff` comment: `MT=16` stays `<= 96` VGPRs versus 153. Comment-only.
 
-Comment-only on `r2d_attn_kv_sink_h256.hip`: 176 vs 168 VGPR and 28 vs 37 KiB LDS for the 64-row vs 128-row forms. Those figures are not launch attributes.[^f-kvsink-c]
+## `attn_kv_sink_h256` (PR #118)
+
+Bound remains `BQ * 4`. Q is widened to f16 once; QK calls `wmma_f16` → `r2d_wmma_f16_gfx12_emu` (`v_dot2c_f32_f16_dpp`). `s_k` and `s_x` share a union. Comment-only LDS after the union: 28.7 KiB at BQ 128, 20.8 KiB at BQ 64. The header still quotes the older 176/168 VGPR and 28/37 KiB figures.[^f-kvsink]
+
+## MQA sparse h256 (PR #119)
+
+New unit `r2d_attn_mqa_sparse_h256`. Kernel `__launch_bounds__(128)`, `R2D_WAVES(H8 ? 6 : 5)`. FP8 body LDS: `s_k[32 * kD]`, `s_vt[16 * 512]`. Accumulate with `wmma_bf16_raw` in native `r2d::mma` layout, then `wmma_to_gfx12`.[^f-mqa]
+
+## `qk_norm_rope` (PR #132)
+
+New `r2d_qk_norm_rope_kernel`: `__launch_bounds__(128)`, 4 waves, one wave per `(row, head)`. LDS `cs_s[512]` + `sn_s[512]` floats. Row constraints: `M <= 1024`, `mode neox`, `rotary_dim` multiple of 64, `head_dim` multiple of 32 up to 1024. Chained at `M <= 64`. Reduction is `__shfl_xor`, no DOT.[^f-qk]
+
+## Still live from `eff4f5a8`
+
+Window scalar `(256)` / WMMA `(512)`; split-KV WMMA verify gate; rel WMMA `(256, 1)`; QSA union GQA 8 `(256)` `(4, 8)`; dense h128 GQA 3/5/6 NQB rules; indexer `(128)` / tiled `(256)`.[^f-win][^f-qsa]
 
 ## Take / Leave
 
 | Item | Engine | Verdict | Timing |
 |---|---|---|---|
-| Window WMMA 512-thread prefill, interior mask skip, h512 GQA8 split verify | radiance | **Take** | **Now** |
-| Rel WMMA f16 Q/K on the int8 cache | radiance | **Take** | **Now** |
-| QSA union GQA 8 at `(256)` `(4, 8)` | radiance | **Take** | **Now** |
-| Hy4 MLA / indexer / kv-sink units | radiance | **Take** | **Now** |
+| Direct `fdot2` MLA sink `(128)` | radiance | **Take** | **Now** |
+| Zero-LDS expand GEMV and absorb `uint2` / tiled `fdot2` | radiance | **Take** | **Now** |
+| `attn_kv_sink` F16 dpp8 + LDS union | radiance | **Take** | **Now** |
+| MQA sparse h256 `(128)` waves `(6,6)` / `(5,5)` | radiance | **Take** | **Now** |
+| `qk_norm_rope` one wave per `(row, head)` | radiance | **Take** | **Now** |
 | Same kernels as an hix2 drop-in | hix2 | **Leave** | **Now** |
-| dpp8 / gfx12-layout emulator ideas | hix2 | **Import** | **Later** |
-| Comment-only VGPR and microsecond figures | radiance / hix2 | **Leave** | **Dead** |
+| Native `fdot2` decode attention / GEMV ideas | hix2 | **Import** | **Later** |
+| Comment-only VGPR, LDS and microsecond figures | radiance / hix2 | **Leave** | **Dead** |
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d).
-[^c-base]: opengfx1030/radiance [`6b7e23aba1f1060acafeb0b2e405a270679629d5`](https://github.com/opengfx1030/radiance/commit/6b7e23aba1f1060acafeb0b2e405a270679629d5).
-[^f-launch]: `libgfx1030/r2d_attn_paged_window_impl.h` L1386-L1415 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h#L1386-L1415
-[^f-wgeo]: same file L640-L651. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h#L640-L651
-[^f-wide]: same file L730-L755. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h#L730-L755
-[^f-mask]: same file L1109-L1128. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h#L1109-L1128
-[^f-prefill]: same file L1554-L1584. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_impl.h#L1554-L1584
-[^f-pick]: `libgfx1030/r2d_attn_paged_window_pick.h` L29-L35 and impl L1618-L1635 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_window_pick.h#L29-L35
-[^f-rel]: `libgfx1030/r2d_attn_rel.hip` L66-L69, L868, L877-L879, L1966-L1967 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_rel.hip#L868
-[^f-qsa]: `libgfx1030/r2d_attn_paged_h256_gqa8_bs4.hip` and `r2d_attn_paged_gqa8.hip` L370, L575-L576, L735-L745 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_paged_gqa8.hip#L735-L745
-[^f-gen]: `libgfx1030/r2d_attn_gen.hip` L104 and L1186-L1198 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_gen.hip#L1186-L1198
-[^f-hy4]: `libgfx1030/r2d_hy4_wmma.h` L1-L8 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_hy4_wmma.h#L1-L8
-[^f-idx]: `libgfx1030/r2d_idx_score_bf16.hip` L52-L61 and L350 at `eff4f5a8254144088b8dc09e7aa5e664c522762d`. https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_idx_score_bf16.hip#L350
-[^f-kvsink-c]: `libgfx1030/r2d_attn_kv_sink_h256.hip` L40-L41 at `eff4f5a8254144088b8dc09e7aa5e664c522762d` (comment-only). https://github.com/opengfx1030/radiance/blob/eff4f5a8254144088b8dc09e7aa5e664c522762d/libgfx1030/r2d_attn_kv_sink_h256.hip#L40-L41
+[^c-head]: opengfx1030/radiance [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
+[^c-base]: opengfx1030/radiance [`eff4f5a8254144088b8dc09e7aa5e664c522762d`](https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d).
+[^f-sink]: `libgfx1030/r2d_mla_sink.hip` L1120-L1154, L1866-L1881 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_sink.hip#L1133-L1154
+[^f-exp]: `libgfx1030/r2d_mla_kv_bf16.hip` L992-L1062, L1200-L1214 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L998-L1024
+[^f-gq]: same file L648-L656, L1397-L1420. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L648-L656
+[^f-abs]: same file L798-L822, L1133-L1153. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L798-L822
+[^f-tile]: same file L900-L910, L1165-L1182. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_mla_kv_bf16.hip#L900-L910
+[^f-kvsink]: `libgfx1030/r2d_attn_kv_sink_h256.hip` L40-L41, L141-L142, L183-L193, L301-L309 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_kv_sink_h256.hip#L183-L193
+[^f-mqa]: `libgfx1030/r2d_attn_mqa_sparse_h256.hip` L64-L65, L361-L362, L1270-L1285 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_mqa_sparse_h256.hip#L1284-L1285
+[^f-qk]: `libgfx1030/r2d_qk_norm_rope.hip` L40-L42, L76-L82 and `r2d_rows.cpp` L1961-L1965 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_qk_norm_rope.hip#L76-L82
+[^f-win]: `libgfx1030/r2d_attn_paged_window_impl.h` L1386-L1412 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_paged_window_impl.h#L1386-L1402
+[^f-qsa]: `libgfx1030/r2d_attn_paged_gqa8.hip` L575-L576, L735-L736 at `8a2249d1a401a6bc64e847128a8f99cbce9b789b`. https://github.com/opengfx1030/radiance/blob/8a2249d1a401a6bc64e847128a8f99cbce9b789b/libgfx1030/r2d_attn_paged_gqa8.hip#L735-L736
