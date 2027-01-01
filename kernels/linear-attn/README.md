@@ -8,7 +8,8 @@ sources:
   - https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5
   - https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd
   - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
-updated: 2026-12-31
+  - https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4
+updated: 2027-01-01
 ---
 # Linear attention
 
@@ -21,7 +22,7 @@ Linear-attention / recurrent kernels: GDN decode + prefill, opt-in LeapQuant INT
 | [gdn-decode.md](gdn-decode.md) | fp32 FMA + shfl K-reduce | Decode HIP Live (`69d2efe`); default on at `1dc3bac4` [^c-69d2efe] Spec-verify 16-B vector loads with alignment guard @ `53f15741`. [^c-53f15741] |
 | [gdn-prefill.md](gdn-prefill.md) | kkt scalar FMA; wy/delta_h/o `fdot2` | Prefill HIP opt-in at `1dc3bac4` (`VLLM_GDN_HIP_PREFILL=1`). o BV 32 / 45312 B and delta_h 256 thr at the tip (`77d6fdf8` BV 64 is historical). All `(2,4)` [^gdn-tip-readme] [^c-77d6fdf8] At `e7dce791`: `delta_h` default = variant 6 (`pipe32`, 7 WG/WGP), fused kkt + solve_wy, conv + prep; `o` 2 WG/WGP on clang 17 [^c-e7dce791] |
 | [gdn-leapquant.md](gdn-leapquant.md) | scalar FP32 FMA after INT8 dequant (no packed DOT) | *Historical @ `3e274335`:* opt-in via `VLLM_RDNA_GDN_LEAPQUANT=1` (default off); at `e7dce791` selected by `--replayssm-state-dtype leapquant`. gfx1030 HIP only. [^c-3e274335-idx] |
-| [radiance-gdp-chunk.md](radiance-gdp-chunk.md) | radiance GDP native F32 scan; wide fallback still WMMA | **Lock @ radiance `f8255c35`**: v4/v8 `(256)`, prep `(8, 12)` [^c-rad-gdp] |
+| [radiance-gdp-chunk.md](radiance-gdp-chunk.md) | radiance GDP native F32 scan; wide fallback still WMMA | **Lock @ radiance `581a9c1c`**: v4/v8 `(256)`, prep `(8, 12)`; `r2d_gdp.hip` unchanged vs `f8255c35` [^c-rad-gdp] |
 
 ## Sources
 
@@ -34,4 +35,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-53f15741]: opengfx1030/vllm-rdna merge [`53f15741`](https://github.com/opengfx1030/vllm-rdna/commit/53f157410b1ef2768ec59d74ac83a0ff4456b9cf) (2026-11-27 16:59 Paris), merge of #227; range [`71299d56...53f15741`](https://github.com/opengfx1030/vllm-rdna/compare/71299d56b2526dc4df8c74d261d0c57c39865dd2...53f157410b1ef2768ec59d74ac83a0ff4456b9cf).
 [^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
 [^c-3e274335-idx]: opengfx1030/vllm-rdna merge [`3e274335`](https://github.com/opengfx1030/vllm-rdna/commit/3e2743351c97bd3f4367a23248b0e88495a249dd) (2026-11-14 23:12 Paris), PR #168. Silicon detail and per-line permalinks: [gdn-leapquant.md](gdn-leapquant.md).
-[^c-rad-gdp]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3) vs [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b). Launch bounds on the linked page.
+[^c-rad-gdp]: opengfx1030/radiance [`581a9c1c0f8c48ea599f845569581f79a0c7dbf4`](https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4) vs [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Launch bounds on the linked page.

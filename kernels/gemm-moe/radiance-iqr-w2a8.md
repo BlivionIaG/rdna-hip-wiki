@@ -1,17 +1,20 @@
 ---
 title: "radiance libgfx1030 GEMM/MoE — MXFP4 fdot2/sdot4, nt_f32 tiled32, i8v SK, i8a8 64x128"
-updated: 2026-12-31
+updated: 2027-01-01
 sources:
   - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
+  - https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4
   - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_moe_mxfp4.hip
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gemm_nt_f32.hip
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gemm_fp8a8.hip
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_moe_mxfp4.hip
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gemm_nt_f32.hip
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gemm_fp8a8.hip
 ---
 
-# radiance libgfx1030 GEMM/MoE — tip `f8255c35`
+# radiance libgfx1030 GEMM/MoE — tip `581a9c1c`
 
-GEMM and MoE HIP/ISA delta for radiance `libgfx1030` from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `f8255c35f421ccabff3495c5b07a484db2c124e3`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head]
+GEMM and MoE HIP/ISA delta for radiance `libgfx1030` from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head]
+
+Re-checked at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`: `r2d_moe_mxfp4.hip`, `r2d_gemm_nt_f32.hip` and `r2d_gemm_fp8a8.hip` are byte-identical to `f8255c35f421ccabff3495c5b07a484db2c124e3`. The occupancy tables below remain the live lock.[^c-recheck]
 
 ## MXFP4 MoE decode (`fdot2`)
 
@@ -82,13 +85,14 @@ i8a8 prefill takes the 64×128 `(128)` tile when `g128 < 56 && M >= 256`, in add
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
-[^f-dec]: `libgfx1030/r2d_moe_mxfp4.hip` L176-L177, L3031, L3119-L3126, L3938, L4121, L4436-L4528, L4713-L4749 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. Base decode launch L1098-L1118 at `8a2249d1`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_moe_mxfp4.hip#L4436-L4528
+[^c-head]: opengfx1030/radiance [`581a9c1c0f8c48ea599f845569581f79a0c7dbf4`](https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
+[^f-dec]: `libgfx1030/r2d_moe_mxfp4.hip` L176-L177, L3031, L3119-L3126, L3938, L4121, L4436-L4528, L4713-L4749 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. Base decode launch L1098-L1118 at `8a2249d1`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_moe_mxfp4.hip#L4436-L4528
 [^f-lds]: same file L3037-L3038, L3499, L3640, L4194. Comment VGPR lines L3118 and L4181-L4183 are comment-only.
-[^f-pf]: same file L236, L599, L983, L1448-L1458, L1797-L1807, L2078, L4531-L4622. Base prefill L1130-L1136 at `8a2249d1`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_moe_mxfp4.hip#L4531-L4622
-[^f-sdot]: `libgfx1030/r2d_common.h` L365-L367 and `r2d_moe_mxfp4.hip` L1227, L1654. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_common.h#L365-L367
-[^f-f32]: `libgfx1030/r2d_gemm_nt_f32.hip` L129-L136, L440-L478 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gemm_nt_f32.hip#L129-L136
-[^f-i8v]: `libgfx1030/r2d_gemm_fp8a8.hip` L1166-L1176 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gemm_fp8a8.hip#L1166-L1176
-[^f-i8a8]: same file L2612-L2632; commit [`63cb788b3792f122845865892a010ded1a412858`](https://github.com/opengfx1030/radiance/commit/63cb788b3792f122845865892a010ded1a412858). https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gemm_fp8a8.hip#L2612-L2632
-[^f-router]: `libgfx1030/r2d_router_scatter.hip` L723-L744 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_router_scatter.hip#L723-L744
-[^f-live]: Previous lock re-checked at `f8255c35` in `r2d_gemm_nt_bias.hip`, `r2d_gemm_fp8a8.hip`, `r2d_moe_iqr.hip`, `r2d_hc_read.hip`.
+[^f-pf]: same file L236, L599, L983, L1448-L1458, L1797-L1807, L2078, L4531-L4622. Base prefill L1130-L1136 at `8a2249d1`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_moe_mxfp4.hip#L4531-L4622
+[^f-sdot]: `libgfx1030/r2d_common.h` L365-L367 and `r2d_moe_mxfp4.hip` L1227, L1654. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_common.h#L365-L367
+[^f-f32]: `libgfx1030/r2d_gemm_nt_f32.hip` L129-L136, L440-L478 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gemm_nt_f32.hip#L129-L136
+[^f-i8v]: `libgfx1030/r2d_gemm_fp8a8.hip` L1166-L1176 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gemm_fp8a8.hip#L1166-L1176
+[^f-i8a8]: same file L2612-L2632; commit [`63cb788b3792f122845865892a010ded1a412858`](https://github.com/opengfx1030/radiance/commit/63cb788b3792f122845865892a010ded1a412858). https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gemm_fp8a8.hip#L2612-L2632
+[^f-router]: `libgfx1030/r2d_router_scatter.hip` L723-L744 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_router_scatter.hip#L723-L744
+[^f-live]: Previous lock re-checked at `581a9c1c` in `r2d_gemm_nt_bias.hip`, `r2d_gemm_fp8a8.hip`, `r2d_moe_iqr.hip`, `r2d_hc_read.hip`.
+[^c-recheck]: `git diff --quiet f8255c35f421ccabff3495c5b07a484db2c124e3 581a9c1c0f8c48ea599f845569581f79a0c7dbf4` on the HIP files cited on this page.

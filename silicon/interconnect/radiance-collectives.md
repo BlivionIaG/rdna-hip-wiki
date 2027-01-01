@@ -1,19 +1,35 @@
 ---
-title: "radiance libgfx1030 collectives — TP4 fused AR+norm/wres, P2P fallbacks, coded nb_c 8/16"
-updated: 2026-12-31
+title: "radiance libgfx1030 collectives — TP4 fused AR+norm/wres, unified AQL spare pool"
+updated: 2027-01-01
 sources:
+  - https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4
   - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
-  - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_latent_moe.h
+  - https://github.com/opengfx1030/radiance/commit/94190d85b232a14a3df7a530d58893fedaa7a9ae
+  - https://github.com/opengfx1030/radiance/commit/b44529748ffd16d4623177cea813e0aaa9fd0dcd
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/core/device/aql.cpp
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_fused_quant_fp8.hip
 ---
 
-# radiance libgfx1030 collectives — tip `f8255c35`
+# radiance libgfx1030 collectives — tip `581a9c1c`
 
-Collective and AQL delta for radiance from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `f8255c35f421ccabff3495c5b07a484db2c124e3`. This page is the radiance `libgfx1030` path. The vLLM `rdna_ar` lock stays on [rdna-allreduce.md](rdna-allreduce.md). No throughput numbers. Parent lock: [../hip-craft/radiance-libgfx1030.md](../hip-craft/radiance-libgfx1030.md).[^c-head]
+Collective and AQL delta for radiance from `f8255c35f421ccabff3495c5b07a484db2c124e3` to `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. This page is the radiance `libgfx1030` path. The vLLM `rdna_ar` lock stays on [rdna-allreduce.md](rdna-allreduce.md). No throughput numbers. Parent lock: [../hip-craft/radiance-libgfx1030.md](../hip-craft/radiance-libgfx1030.md).[^c-head]
 
-Radiance is the main gfx1030 engine. hix2 drives KFD AQL directly.
+Radiance is the main gfx1030 engine. hix2 drives `/dev/kfd` AQL directly.
+
+## AQL spare pool and Fleet reserve
+
+`r2d_ar_entry.hip` and `r2d_fused_quant_fp8.hip` are unchanged in this range. The queue-runtime change is in `core/device/aql.cpp`.[^f-ar-same]
+
+PR #144 (`94190d85b232a14a3df7a530d58893fedaa7a9ae`) replaces `g_spare[kMaxDevices][2]` with `g_spare[kMaxDevices]`. Create pops from that one pool, preferring a matching `pipe_hint`, then updates priority with `hsa_amd_queue_set_priority`. A high-priority lane therefore reuses a reserve queue while idle queues remain in the pool.[^c-144][^f-aql]
+
+`a_stream_trim` resets `g_queue_seq[ord]` to 0 when the last compute queue on an idle card closes.[^f-trim]
+
+*(Historical, `f8255c35`)* Spare queues were split by `high_priority`. High-priority create ignored the normal-priority bucket.
+
+PR #145 (`b44529748ffd16d4623177cea813e0aaa9fd0dcd`) makes `memory.queue-reserve=0` set Fleet reserve and keep to 0. That changes how many hardware queues Fleet pre-opens.[^c-145][^f-fleet]
+
+hix2 opens `/dev/kfd` AQL queues itself and keeps its own queue pool. The hardware note still applies: extra compute queues change pipe pairing.
 
 ## TP4 fused AR + RMSNorm + Hadamard + i8g
 
@@ -59,9 +75,11 @@ Wide-residual fuse requires world 2 or 4, exact wire, and a declared `ar_wres_wr
 | `9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5` | coded4 `sh_wcoef` / `ns==3` unroll | unroll gone[^c-w19] |
 | `30087a6f77972f6b555ff98afb8a4c3b612ff894` | coded4 self-B move | not live[^c-w28] |
 
-## Still live from `8a2249d1`
+## Still live from `f8255c35`
 
-Junction host mailbox without `in->host`; P2P `{1,3,2}` NT stores; JuncSplit; opt-in Q4/Q6; chained 8-rank acquire-system fence; TP8 prefetch WGP cap; three-rank lane clamp; gather pack 72 × 512; AQL load retry.[^f-live]
+TP4 fused `ar_rmsnorm_had_quant_i8g_4rank`, `ar_rmsnorm_4rank`, and `ar_wres_write_read_had_quant_i8g_4rank`; decode fuse `M<=64`; prefill coded fuse `M*n>=65536`; coarse `nb_c` 8/16; junction host mailbox; P2P `{1,3,2}` NT stores; JuncSplit; opt-in Q4/Q6; chained 8-rank acquire-system fence; TP8 prefetch WGP cap; three-rank lane clamp; gather pack 72 × 512; AQL load retry.[^f-live]
+
+*(Historical, `8a2249d1` → `f8255c35`)* The fused TP4 bodies and the five reverts listed above landed in that previous window.
 
 ## Take / Leave
 
@@ -71,28 +89,37 @@ Junction host mailbox without `in->host`; P2P `{1,3,2}` NT stores; JuncSplit; op
 | Decode fuse `M<=64`; prefill coded fuse `M*n>=65536` | radiance | **Take** | **Now** |
 | Unfused AR + read fallback | radiance | **Take** | **Now** |
 | Coarse `nb_c` 8/16 | radiance | **Take** | **Now** |
+| Unified AQL spare pool; high-priority reuse of reserve queues | radiance | **Take** | **Now** |
+| `memory.queue-reserve=0` as zero pre-opened queues | radiance | **Take** | **Now** |
 | Same HIP collective runtime as an hix2 change | hix2 | **Leave** | **Now** |
-| Mailbox / fuse / fallback ideas | hix2 | **Import** | **Later** |
+| Mailbox / fuse / fallback / spare-pool ideas | hix2 | **Import** | **Later** |
+| Split `g_spare[card][priority]` | radiance | **Leave** | **Dead** |
 | Reverted nblocks cap, W12B, `nb_c` 16/32 | radiance | **Leave** | **Dead** |
 | Comment multipliers and PR timings | radiance / hix2 | **Leave** | **Dead** |
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
-[^f-arln]: `libgfx1030/r2d_fused_quant_fp8.hip` L1485-L1486, L1542-L1543 and `r2d_common.h` L329-L332 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip#L1542-L1543
-[^f-mb]: `libgfx1030/r2d_ar_entry.hip` L2269-L2270 and L3206-L3207. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3206-L3207
-[^f-arrms]: same file L2235-L2295. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L2274-L2295
-[^f-wres-k]: `libgfx1030/r2d_fused_quant_fp8.hip` L2231, L2620-L2635. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_fused_quant_fp8.hip#L2635
-[^f-fuse]: `libgfx1030/r2d_ar_entry.hip` L3209-L3211. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3209-L3211
-[^f-coded]: same file L3214-L3279. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3214-L3279
-[^f-unfused]: same file L3303-L3350. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3303-L3324
-[^f-nb]: same file L3402-L3406. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3402-L3406
-[^f-w4]: same file L3048-L3125. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_ar_entry.hip#L3048-L3096
-[^f-arch]: `arch/mistrallarge5/rad_block_latent_moe.h` L878-L966 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_latent_moe.h#L955-L966
-[^f-wide]: `arch/mistrallarge5/rad_block_wide_resid.h` L337-L345, L404-L410. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/arch/mistrallarge5/rad_block_wide_resid.h#L337-L345
+[^c-head]: opengfx1030/radiance [`581a9c1c0f8c48ea599f845569581f79a0c7dbf4`](https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4). Base [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3).
+[^c-144]: [`94190d85b232a14a3df7a530d58893fedaa7a9ae`](https://github.com/opengfx1030/radiance/commit/94190d85b232a14a3df7a530d58893fedaa7a9ae).
+[^c-145]: [`b44529748ffd16d4623177cea813e0aaa9fd0dcd`](https://github.com/opengfx1030/radiance/commit/b44529748ffd16d4623177cea813e0aaa9fd0dcd).
+[^f-ar-same]: `git diff --quiet f8255c35f421ccabff3495c5b07a484db2c124e3 581a9c1c0f8c48ea599f845569581f79a0c7dbf4 -- libgfx1030/r2d_ar_entry.hip libgfx1030/r2d_fused_quant_fp8.hip`.
+[^f-aql]: `core/device/aql.cpp` L865, L2341-L2361, L2388-L2392 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/core/device/aql.cpp#L2341-L2361
+[^f-trim]: same file L2653-L2658. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/core/device/aql.cpp#L2653-L2658
+[^f-fleet]: `core/fleet/fleet.cpp` L325-L332 and L905-L907; `core/fleet/config.h` L184-L187 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/core/fleet/fleet.cpp#L325-L332
+[^f-arln]: `libgfx1030/r2d_fused_quant_fp8.hip` L1485-L1486, L1542-L1543 and `r2d_common.h` L329-L332 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_fused_quant_fp8.hip#L1542-L1543
+[^f-mb]: `libgfx1030/r2d_ar_entry.hip` L2269-L2270 and L3206-L3207. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3206-L3207
+[^f-arrms]: same file L2235-L2295. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L2274-L2295
+[^f-wres-k]: `libgfx1030/r2d_fused_quant_fp8.hip` L2231, L2620-L2635. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_fused_quant_fp8.hip#L2635
+[^f-fuse]: `libgfx1030/r2d_ar_entry.hip` L3209-L3211. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3209-L3211
+[^f-coded]: same file L3214-L3279. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3214-L3279
+[^f-unfused]: same file L3303-L3350. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3303-L3324
+[^f-nb]: same file L3402-L3406. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3402-L3406
+[^f-w4]: same file L3048-L3125. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_ar_entry.hip#L3048-L3096
+[^f-arch]: `arch/mistrallarge5/rad_block_latent_moe.h` L878-L966 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/arch/mistrallarge5/rad_block_latent_moe.h#L955-L966
+[^f-wide]: `arch/mistrallarge5/rad_block_wide_resid.h` L337-L345, L404-L410. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/arch/mistrallarge5/rad_block_wide_resid.h#L337-L345
 [^c-mb]: [`533c70714b68de08cfe943166d5b9895e371b60c`](https://github.com/opengfx1030/radiance/commit/533c70714b68de08cfe943166d5b9895e371b60c).
 [^c-w12]: [`21f36e6807a7eea59df68682a10bfc8f267cb01a`](https://github.com/opengfx1030/radiance/commit/21f36e6807a7eea59df68682a10bfc8f267cb01a).
 [^c-nbc]: [`c17fa32d895aa88bc7021e15ed0b91a3919ccba5`](https://github.com/opengfx1030/radiance/commit/c17fa32d895aa88bc7021e15ed0b91a3919ccba5). Head L3096 / L3279.
 [^c-w19]: [`9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5`](https://github.com/opengfx1030/radiance/commit/9a047b37e5ed22ed6a5246fea9f1a2cd32359ab5).
 [^c-w28]: [`30087a6f77972f6b555ff98afb8a4c3b612ff894`](https://github.com/opengfx1030/radiance/commit/30087a6f77972f6b555ff98afb8a4c3b612ff894).
-[^f-live]: Previous collectives lock re-checked at `f8255c35` in `r2d_ar_entry.hip`, `r2d_ar_ihc_junction.hip`, `r2d_ar_twoshot_4rank_coded_u4.h`, `r2d_ar_twoshot_Nrank_exact.hip`.
+[^f-live]: Previous collectives lock re-checked at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4` in `r2d_ar_entry.hip`, `r2d_ar_ihc_junction.hip`, `r2d_ar_twoshot_4rank_coded_u4.h`, `r2d_ar_twoshot_Nrank_exact.hip`.
