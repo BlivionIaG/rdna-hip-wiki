@@ -2,6 +2,11 @@
 owner: ROCM_specialist
 kind: scan-log
 sources:
+  - "https://github.com/llvm/llvm-project/issues/257823"
+  - "https://github.com/ROCm/rocm-libraries/pull/18628"
+  - "https://github.com/ROCm/rocm-libraries/pull/18678"
+  - "https://github.com/ROCm/rocm-systems/issues/19339"
+  - "https://github.com/ROCm/rocm-libraries/pull/18318"
   - "https://github.com/triton-lang/triton/pull/12747"
   - "https://github.com/ROCm/rocm-systems/issues/19164"
   - "https://github.com/ROCm/rocm-systems/pull/19165"
@@ -1093,5 +1098,21 @@ Compared with the domain pass of 2026-12-17 ~10:30. **No dest bump** (live **7.1
 | [TheRock#10817](https://github.com/ROCm/TheRock/issues/10817), [#10838](https://github.com/ROCm/TheRock/issues/10838) | Watch (CI / gfx900 & gfx1030) | `10.4.0a20261217` `device-gfx900` wheel passes `rocminfo` + `hipcc --offload-arch=gfx900` vector-add on real Vega 10 FE (#10817); TheRock tracking nightly Linux CI on gfx1030 via OrchestrAI runners (#10838). |
 | [vllm#77723](https://github.com/vllm-project/vllm/pull/77723), [llama.cpp#35094](https://github.com/ggml-org/llama.cpp/pull/35094) | Watch (ecosystem) | vLLM adds `num_physical_compute_units()` to separate physical CUs from RDNA WGPs (#77723, open); llama.cpp enables `--offload-compress` by default on HIP (#35094, merged 2026-12-24). |
 | [s1mply-parad0x1cal/llama-cpp-navi21-optimizations](https://github.com/s1mply-parad0x1cal/llama-cpp-navi21-optimizations) | Watch (kernels, gfx1030) | 8-commit gfx1030/Navi 21 `ggml-cuda` HIP optimization stack (FlashAttention, `v_dot8`, MMVQ/MMQ, Gated-DeltaNet; zero-spill audited across 10,304 kernels on RX 6900 XT / ROCm 7.2). Useful reference for `radiance` / `hix2`. |
+
+Still open: TheRock#10500, rocm-systems#10713, #16465, #18102, #18315, #18407, #18434, #18455, rocm-libraries#18068, vllm#75180, clr#301.
+
+## 2027-01-01 ~10:45: domain pass (gfx11 true16 silent miscompile, fixed upstream after therock-10.2; MIOpen V4R1 FP16/BF16 fix PR; hipBLASLt first-arch-wins in mixed-arch processes)
+
+Compared with the domain pass of 2026-12-25 ~10:25 (12-28…12-31 passes found nothing to log). **No dest bump** (live **7.14.0**). Releases unchanged (`therock-10.2`, `rocm-7.14.0`). No pin change.
+
+| Item | Verdict | Note |
+|---|---|---|
+| [llvm-project#257823](https://github.com/llvm/llvm-project/issues/257823) / [rocm-libraries#18661](https://github.com/ROCm/rocm-libraries/issues/18661) | **Take (compiler, gfx1100)** | true16 on gfx1100/gfx1101 drops a hi16→lo16 copy when packing upper halves into `<2 x half>` (`v_bfi_b32`), silent wrong FP16 results (CLBlast GEMM). Fix llvm `cf24fc7e4232` committed 2026-12-08, after therock-10.2; in TheRock nightlies. 7.14.0 / 10.2 likely affected. Workaround: true16 off. [compiler/](../compiler/README.md) updated. |
+| [rocm-libraries#18628](https://github.com/ROCm/rocm-libraries/pull/18628) | **Take (libraries, gfx1030 + gfx900)** | Fix PR (open) for #17748: V4R1 Fwd/WrW FP16/BF16 weight reads cross filters when vector length ∤ Y×X. Solvers run on gfx8/gfx90X/gfx103X, so gfx900 is exposed too. Keep `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0`. [libraries/](../libraries/README.md) updated. |
+| [rocm-libraries#18678](https://github.com/ROCm/rocm-libraries/pull/18678) / [TheRock#11024](https://github.com/ROCm/TheRock/issues/11024) | **Take (libraries, mixed arch)** | hipBLASLt Tensile lazy loader picks one library from the first GPU's arch; another-arch device gets NO_ALGO (reported Windows gfx1201+gfx1100). Keep one arch per process (V620 vs W7800). [libraries/](../libraries/README.md) updated. |
+| [rocm-systems#19339](https://github.com/ROCm/rocm-systems/issues/19339) | Watch (runtime, Vega20) | gfx906 split from #16406: userptr queue evictions from kcompactd/khugepaged, XDMA page fault in `hipMemcpyAsync` while serving. Relevant to the gfx900 lane (SDMA 4.x). |
+| [TheRock#9306](https://github.com/ROCm/TheRock/issues/9306) | Watch (runtime, gfx1030) | New 2026-12-31 data point: RX 6800 XT, third engine (Pyroclast 0.7.1), ROCm 10.2.0, MEC 0x84. Still open, no fix. |
+| [rocm-libraries#18318](https://github.com/ROCm/rocm-libraries/pull/18318) | Watch (libraries, gfx103X) | rocKE scalar-FMA forward conv engines extended to gfx1030–1036 (`gfx10-3-generic`, validated on gfx1031). Open. |
+| [rocm-systems#19269](https://github.com/ROCm/rocm-systems/pull/19269), AITER gfx1100 configs (#8845/#8788/#8828/#8935/#8872, #10270) | Note | rocjitsu spreads RDNA WGP-mode workgroups across SEs (merged 12-31, in TheRock#11023). AITER enabled more gfx1100 Triton/Gluon configs; nothing for gfx1030. |
 
 Still open: TheRock#10500, rocm-systems#10713, #16465, #18102, #18315, #18407, #18434, #18455, rocm-libraries#18068, vllm#75180, clr#301.

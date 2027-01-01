@@ -1,7 +1,10 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-16
+updated: 2027-01-01
 sources:
+  - "https://github.com/ROCm/rocm-libraries/pull/18628"
+  - "https://github.com/ROCm/rocm-libraries/pull/18678"
+  - "https://github.com/ROCm/TheRock/issues/11024"
   - https://github.com/ROCm/rocm-libraries/pull/15795
   - https://github.com/ROCm/rocm-libraries/pull/16436
   - https://github.com/ROCm/rocm-libraries/pull/12343
@@ -96,6 +99,8 @@ hipBLASLt is the Linux MIOpen GEMM backend in the gfx1030 triage above, and the 
 [rocm-libraries#10720](https://github.com/ROCm/rocm-libraries/pull/10720) (open, updated in the PR text through the gfx11 WMMA case) says TensileLite's automatic LDS pad for gfx10/gfx11 WMMA fp16/bf16 kernels is an even number of instruction widths, so it cannot change bank-conflict parity. The PR says gfx12 is unaffected. It matters for gfx1100 hipBLASLt GEMMs that stage 16-bit WMMA operands through LDS.[^lt10720] gfx1030 has no hipBLASLt kernel file in the 10.0.0 wheel report above.[^tr8729c]
 
 [rocm-libraries#16436](https://github.com/ROCm/rocm-libraries/pull/16436) merged into `develop` on 2026-12-16 at 02:33 UTC (03:33 Europe/Paris) as `c5c87ca578b0`. It is logic YAML only: new Range tables for gfx1100 (`navi31`) and gfx1201 that route the 16 per-GPU bf16 TN weight shapes of Qwen3.5-9B (TP1) and Qwen3.8-27B (TP4) to better existing kernels. The PR says those shapes were missing from the GridBased tables, so some token counts borrowed a kernel up to about 2x slower on gfx1100 and about 2.5x slower on gfx1201. The Range rows match only those exact (N, K) pairs, and no kernel code changed. It is not in therock-10.2 or rocm-7.14.0. gfx1030 is not covered, and hipBLASLt has no gfx1030 kernels in the wheel report above.[^lt16436]
+
+Update 2027-01-01: [rocm-libraries#18678](https://github.com/ROCm/rocm-libraries/pull/18678) (open, filed 2027-01-01) fixes hipBLASLt's Tensile lazy loader, which keeps one process-wide Tensile library chosen from the **first** initialized GPU's architecture. A second device of another arch then gets `NO_ALGO` for every query. The trigger is [TheRock#11024](https://github.com/ROCm/TheRock/issues/11024) (Windows, ROCm 7.2.0, RX 9070 gfx1201 + RX 7900 XT gfx1100 in one process: every bf16 GEMM on the gfx1100 returns no algo in either device order). The bug is in shared host code, so a Linux process that sees both a gfx1030 and a gfx1100 (e.g. V620 + W7800 with no `HIP_VISIBLE_DEVICES` split) can hit the same first-arch-wins selection. For us: keep one GPU architecture per process (`HIP_VISIBLE_DEVICES` / `ROCR_VISIBLE_DEVICES`) until #18678 ships.[^lib18678]
 
 ### Tensile `MaxLgkmcnt`
 
@@ -230,6 +235,8 @@ On archs without MFMA (RDNA3/4, gfx906), Inductor's mm and flex autotune lists t
 
 [rocm-libraries#17748](https://github.com/ROCm/rocm-libraries/issues/17748) (open, filed 2026-12-13) reports wrong FP16 `Conv2d` forward output on an RX 6900 XT (gfx1030) with MIOpen 3.5.1, 3.6.0 and 3.6.2 (each bundled with a PyTorch build). With `torch.backends.cudnn.benchmark = True` (which makes PyTorch ask MIOpen for NORMAL Find) and an empty user DB, MIOpen picked `ConvHipImplicitGemmV4R1Fwd` for all three tested 5x1 stride-3 shapes, and the NRMSE against an FP32 CPU reference was 0.44 to 0.77. With `MIOPEN_FIND_MODE=NORMAL` and `benchmark = False`, two of the three shapes were still wrong. With `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0`, MIOpen picked `GemmFwdRest` and NRMSE was 0.000208 on every shape and stack. For gfx1030 FP16 conv paths (vision patch embeds, audio front ends), set `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0` or check conv outputs against a reference before trusting them. The report does not cover gfx1100 or ROCm 7.14.0 by name.
 
+Update 2027-01-01: fix PR [rocm-libraries#18628](https://github.com/ROCm/rocm-libraries/pull/18628) (open, filed 2026-12-30) says `ConvHipImplicitGemmV4R1Fwd` and `ConvHipImplicitGemmV4R1WrW` have two silent FP16/BF16 bugs. The one behind #17748: forward weight reads are vectorized along E = C/EPack×Y×X in up to 4 elements, but only Y×X elements are contiguous, so when the vector length does not divide Y×X (3×3, 5×1, …) a read crosses into the next filter's input channel. The fix uses a vector length that divides Y×X, as the backward-weights solver already does. The PR says these solvers run on gfx8, gfx90X and gfx103X (not gfx94X/gfx950), so **gfx900 is exposed too**; the fixes are split out of #5462, which also enables the solvers on gfx120X. Not merged, in no release: keep `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_HIP_FWD_V4R1=0` (verified in #17748) for FP16/BF16 conv forward on gfx1030 and gfx900, and check V4R1 WrW FP16/BF16 weight gradients against a reference.[^lib18628]
+
 ### MIOpen `ConvHipBwdWrW53`: NaN in FP32 weight gradients on gfx1030
 
 [rocm-libraries#17749](https://github.com/ROCm/rocm-libraries/issues/17749) (open, filed 2026-12-13, same reporter and RX 6900 XT, torch 2.11.0+rocm10.0.0, MIOpen 3.6.0) reports that NORMAL Find with an empty find-db picks the WrW53 solver for most FP32 1-D weight-gradient problems, and dW held NaN in 15 of 34 fresh-cache runs. The kernel binaries were byte-identical across runs. A follow-up links NaN to an idle gap (`time.sleep` of 0.05 s or more) between forward and backward. The cause is unknown. This is training-only, so it is a Leave for inference, but it is a second gfx1030 MIOpen correctness report in one day.
@@ -296,3 +303,5 @@ Update 2026-12-16: [rocm-libraries#17934](https://github.com/ROCm/rocm-libraries
 [^ke15795]: rocm-libraries#15795, merged 2026-12-07 17:52 UTC as 3ac894fdd4faff32aea883eb6088a008f47c9da0 (PR body: 27 entries each for gfx1201 and gfx1151, 10 at d=64 and 17 at d=128; no kernel or emitted-IR change; AOT engine shards and UHD ranker deferred; ASIC coverage gfx1201 and gfx1151 only). https://github.com/ROCm/rocm-libraries/pull/15795
 
 [^lt16436]: rocm-libraries#16436, merged 2026-12-16 02:33 UTC as `c5c87ca578b0` (hipBLASLt gfx1100/gfx1201 bf16 TN Range YAML for Qwen3.5/3.8 shapes; logic only; up to ~2x gfx1100 / ~2.5x gfx1201 borrowed-kernel slowdown). https://github.com/ROCm/rocm-libraries/pull/16436
+[^lib18628]: ROCm/rocm-libraries#18628, open when read 2027-01-01, filed 2026-12-30 ("Fixes #17748"; V4R1 Fwd/WrW FP16/BF16; solvers run on gfx8, gfx90X, gfx103X; split from #5462). https://github.com/ROCm/rocm-libraries/pull/18628
+[^lib18678]: ROCm/rocm-libraries#18678, open when read 2027-01-01 (tensile_host.cpp per-arch library cache, regression test in algo_order_gtest.cpp); ROCm/TheRock#11024, open, Windows ROCm 7.2.0 gfx1201+gfx1100. Linux exposure is inferred from the shared host code, not reproduced. https://github.com/ROCm/rocm-libraries/pull/18678

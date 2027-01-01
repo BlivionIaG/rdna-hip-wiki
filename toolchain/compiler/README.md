@@ -1,7 +1,9 @@
 ---
 owner: ROCM_specialist
-updated: 2026-12-09
+updated: 2027-01-01
 sources:
+  - "https://github.com/llvm/llvm-project/issues/257823"
+  - "https://github.com/ROCm/rocm-libraries/issues/18661"
   - "https://github.com/ggml-org/llama.cpp/issues/34186"
   - "https://github.com/ggml-org/llama.cpp/issues/34167"
   - "https://github.com/ROCm/TheRock/issues/10537"
@@ -166,6 +168,12 @@ For us: on gfx1100 with a 10.1-era compiler, a few-percent A/B difference betwee
 A 2026-12-01 comment reproduces the hazard on **gfx1103** (780M) with the ROCm 10.1.0 compiler (amd-llvm d6f6cb69), there also with **full EXEC**, so full EXEC is not a safety margin; the reliable test is the same-parity rule, and the failing shapes involved a 16-bit half-register write to one operand. The commenter reads the public sources as: therock-10.1 does not have the change, therock-10.2 (amd-llvm bdc35841) does, so **ROCm 10.2.0 looks like the first release with the fix** (not built or tested by them). In their llama.cpp gfx1103 build, `-mllvm -amdgpu-enable-vopd=0` removed all 229,478 `v_dual_` instructions (~3% more instructions), cost 1-2% prompt and ≤0.3% decode, with bit-identical outputs; their branch now sets the flag by default for GFX11.0/11.5.[^llvm5318]
 
 For us: the live dest image compiles with the **7.14** toolchain, so **gfx1100** (W7800 / 7900 XTX) device code built there is in scope; this page has no repro on our cards. For gfx1100 HIP builds on 7.14 or 10.1, add `-mllvm -amdgpu-enable-vopd=0` (or build with the 10.2 compiler) before trusting a parity or accuracy result. VOPD does not exist on gfx1030 or gfx900, so those targets are not affected ([vgpr-bank-occupancy](../../silicon/occupancy/vgpr-bank-occupancy.md)). Prebuilt libraries (rocBLAS/hipBLASLt/CK) were compiled by AMD's toolchain for that release; whether they contain failing pairs was not checked here (unsourced).
+
+## Gotcha — gfx11 true16 can drop a hi16→lo16 copy in `<2 x half>` shuffles (silent wrong results)
+
+[llvm-project#257823](https://github.com/llvm/llvm-project/issues/257823) (filed 2026-12-31; ROCm mirror [rocm-libraries#18661](https://github.com/ROCm/rocm-libraries/issues/18661) closed 2026-12-31 21:51 UTC) reports that on gfx1100/gfx1101 with `+real-true16` (the default in LLVM 21), packing two upper-half f16 elements from a vector load into a `<2 x half>` (`shufflevector ... <i32 1, i32 5>`) compiles to `v_bfi_b32 v0, 0xffff, v0, v2` without the `v0.h → v0.l` copy, so element 0 is read instead of element 1. No error is raised. It corrupts unmodified CLBlast FP16 GEMM (`XgemmDirectTN`) at -O2/-O3 on an RX 7800 XT (max_abs_err > 24 on 1600×1600); -O1 and `-cl-opt-disable` pass. The reporter's regression window: LLVM 18.1.8 passes (emits `v_perm_b32`), LLVM 21.1.8 with `-mattr=-real-true16` passes, LLVM 21.1.8 default fails. An AMD engineer says the upstream fix is llvm commit [`cf24fc7e4232`](https://github.com/llvm/llvm-project/commit/cf24fc7e423257bf2ea6ae225fce7329289eee97) ("AMDGPU: Keep the source subreg when moving a 16-bit copy to VALU", #250057, committed 2026-12-08 06:15 UTC) and that the latest (TheRock) nightlies contain it.[^llvm257823]
+
+For us: the fix was committed after `therock-10.2` (2026-11-18), so treat the live 7.14.0 compiler and therock-10.2 as **likely affected on gfx1100** (not reproduced here). It is the same class as the VOPD gotcha above: wrong values with no error. Any gfx1100 HIP kernel that builds `half2`/`<2 x half>` from the high halves of wide loads (FP16 GEMM/attention tiles, dequant packing in `radiance`/`hix2` gfx1100 paths) should be checked against a reference, or built with true16 off (`-mattr=-real-true16` is the llc form from the report; the clang form `-Xclang -target-feature -Xclang -real-true16` is untested here). gfx1030 and gfx900 have no true16 and are not affected.
 
 ## Gotcha — gfx11 WMMA operands on the same VGPR bank lose ~6%
 
@@ -338,3 +346,4 @@ For us: both are gfx11 (gfx1100/gfx1102) reports, and gfx1030 has no WMMA, so it
 [^rock10537]: ROCm/TheRock#10537, open, filed 2026-12-07 14:41 UTC, no comments yet; issue body (RX 9070 XT gfx1201, ROCm 10.2, AMD clang 24.0.0git; RX 7800 XT 0/1512; workaround `s_wait_storecnt 0x0` or CAS; GROMACS https://gitlab.com/gromacs/gromacs/-/issues/5853). https://github.com/ROCm/TheRock/issues/10537
 [^lcpp34186]: ggml-org/llama.cpp#34186, open, filed 2026-12-09 09:08 UTC by sigmaSd, no comments when read; issue body (master 79fb30779, gfx1102 RX 7600 XT, Fedora ROCm 7.2.1 clang 22, 10/26 pass, b13056 AMD clang 23 correct, ncols2_max=4 workaround). https://github.com/ggml-org/llama.cpp/issues/34186
 [^lcpp34167]: ggml-org/llama.cpp#34167, open, filed 2026-12-09 04:02 UTC, no comments when read; issue body (v1.1.1 1579b025, first bad 30b90018 / #32930, ROCm 7.2.0 AMD clang 22.0.0git roc-7.2.0 26014, gfx1100). https://github.com/ggml-org/llama.cpp/issues/34167
+[^llvm257823]: llvm/llvm-project#257823, open when read 2027-01-01 (octaveoclx; gfx1101 RX 7800 XT, rocm-opencl-icd 7.1.0, libllvm21 21.1.8; CLBlast XgemmDirectTN). ROCm/rocm-libraries#18661 closed 2026-12-31 21:51 UTC by zichguan-amd: "fixed upstream in cf24fc7e…, latest nightly builds contain the fix". Commit cf24fc7e4232 committer date 2026-12-08T06:15:52Z. https://github.com/llvm/llvm-project/issues/257823
