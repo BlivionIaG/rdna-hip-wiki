@@ -1,15 +1,18 @@
 ---
 title: "radiance libgfx1030 GDP — native F32 chunk scans, prep waves (8, 12)"
-updated: 2026-12-31
+updated: 2027-01-01
 sources:
   - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
+  - https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4
   - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
-  - https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip
+  - https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip
 ---
 
-# radiance libgfx1030 GDP — tip `f8255c35`
+# radiance libgfx1030 GDP — tip `581a9c1c`
 
-GDP (`gdp_update`, `gdp_chunk`) HIP/ISA delta for radiance `libgfx1030` from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `f8255c35f421ccabff3495c5b07a484db2c124e3`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head]
+GDP (`gdp_update`, `gdp_chunk`) HIP/ISA delta for radiance `libgfx1030` from `8a2249d1a401a6bc64e847128a8f99cbce9b789b` to `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. Occupancy first. No throughput numbers. Parent lock: [../../silicon/hip-craft/radiance-libgfx1030.md](../../silicon/hip-craft/radiance-libgfx1030.md).[^c-head]
+
+Re-checked at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`: `r2d_gdp.hip` is byte-identical to `f8255c35f421ccabff3495c5b07a484db2c124e3`. The occupancy tables below remain the live lock.[^c-recheck]
 
 This page exists because the native F32 chunk scans do not fit the attention, GEMM/MoE, or quant companions. Linear-attention is the recurrent folder.
 
@@ -62,12 +65,13 @@ Comment-only: prep "V=100"; v4 "96-WG".
 
 ## Sources
 
-[^c-head]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
-[^f-hdr]: `libgfx1030/r2d_gdp.hip` L1, L21-L24, L39 at `f8255c35f421ccabff3495c5b07a484db2c124e3`. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L1
-[^f-prep]: same file L2281-L2284, L2854. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L2281-L2284
-[^f-scan]: same file L4251-L4253, L4301-L4307, L4674-L4675, L5387-L5411. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L5387-L5411
-[^f-fused]: same file L1574, L5368-L5414. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L5413-L5414
-[^f-dpp]: same file L4267-L4277. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L4267-L4277
+[^c-head]: opengfx1030/radiance [`581a9c1c0f8c48ea599f845569581f79a0c7dbf4`](https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4). Base [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b).
+[^f-hdr]: `libgfx1030/r2d_gdp.hip` L1, L21-L24, L39 at `581a9c1c0f8c48ea599f845569581f79a0c7dbf4`. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L1
+[^f-prep]: same file L2281-L2284, L2854. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L2281-L2284
+[^f-scan]: same file L4251-L4253, L4301-L4307, L4674-L4675, L5387-L5411. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L5387-L5411
+[^f-fused]: same file L1574, L5368-L5414. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L5413-L5414
+[^f-dpp]: same file L4267-L4277. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L4267-L4277
 [^f-dead]: definitions at L3416 and L3827; `git grep hipLaunchKernelGGL` for those kernels at head finds no launch. Base launches at `8a2249d1` `r2d_gdp.hip` L4511-L4521.
 [^c-v16]: [`ba542804fdc6da800fa68436be0bc01192c2044b`](https://github.com/opengfx1030/radiance/commit/ba542804fdc6da800fa68436be0bc01192c2044b).
-[^f-anchor]: same file L1437-L1438. https://github.com/opengfx1030/radiance/blob/f8255c35f421ccabff3495c5b07a484db2c124e3/libgfx1030/r2d_gdp.hip#L1437-L1438
+[^f-anchor]: same file L1437-L1438. https://github.com/opengfx1030/radiance/blob/581a9c1c0f8c48ea599f845569581f79a0c7dbf4/libgfx1030/r2d_gdp.hip#L1437-L1438
+[^c-recheck]: `git diff --quiet f8255c35f421ccabff3495c5b07a484db2c124e3 581a9c1c0f8c48ea599f845569581f79a0c7dbf4` on the HIP files cited on this page.

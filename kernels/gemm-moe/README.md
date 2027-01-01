@@ -23,7 +23,8 @@ sources:
   - https://github.com/opengfx1030/radiance/commit/eff4f5a8254144088b8dc09e7aa5e664c522762d
   - https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b
   - https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3
-updated: 2026-12-31
+  - https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4
+updated: 2027-01-01
 ---
 # GEMM and MoE
 
@@ -41,7 +42,7 @@ Dense skinny GEMM / GEMV and fused-MoE GEMM contracts, stock and extras. Back to
 | [../quant/fitq.md](../quant/fitq.md) | FITQ EP MoE: own `sdot4` A8 GEMMs (split-K decode M ≤ 24, `gemm_a8<BM>`, BM32×BN128×BK128 prefill M ≥ 896), **not** `moe_q_gemm`; reuses `moe_align_block_size` + HI2 `moe_prefill_cta_rdna2` | New @ `b71ef50a` (#261), selected only by a `.fitq` checkpoint [^c-b71ef50a] |
 | [skinny-gemm.md](skinny-gemm.md) | no MFMA; gemv_f16 decode @ `3b59ee16`; MoE int4 `fdot2` @ `5c3c0c6f`; resident MoE @ `e1315629` | gfx1030 dense decode = gemv; resident MoE opt-in M=1..4; `wvSplitKrc_` `(1,1)` n/a on gfx1030 [^c-3b59ee16][^c-5c3c0c6f][^c-e1315629][^wvsplitkrc-na] |
 | [rdna2-moe-offload-q32.md](rdna2-moe-offload-q32.md) | unchanged `fdot2`; new Q32 int64 epilogue | MoE expert offload (graph-safe passes, one rounding), deterministic dense W4A16 opt-in, native expert-cache copy opt-in @ `b7402893` [^c-b740-moe] |
-| [radiance-iqr-w2a8.md](radiance-iqr-w2a8.md) | radiance MXFP4 decode `fdot2` / prefill `fdot2` and INT8 `sdot4` / `gemm_nt_f32` tiled32 | **Lock @ radiance `f8255c35`**: MXFP4 shape kernels, tiled32 `(512, 2)`, i8a8 64×128 [^c-rad-gemm] |
+| [radiance-iqr-w2a8.md](radiance-iqr-w2a8.md) | radiance MXFP4 decode `fdot2` / prefill `fdot2` and INT8 `sdot4` / `gemm_nt_f32` tiled32 | **Lock @ radiance `581a9c1c`**: MXFP4 shape kernels, tiled32 `(512, 2)`, i8a8 64×128; HIP files unchanged vs `f8255c35` [^c-rad-gemm] |
 
 ## MoE dispatch on gfx1030 (W4A16 / W4A8)
 
@@ -91,4 +92,4 @@ Index rows summarise the linked pages; each page carries its own footnoted prima
 [^c-b71ef50a]: opengfx1030/vllm-rdna `rdna_extras` head [`b71ef50a`](https://github.com/opengfx1030/vllm-rdna/commit/b71ef50a066e479418fb64b106e26174e2f067af) (squash of #261, 2026-12-03 12:09 Paris); range [`01ff11c8...b71ef50a`](https://github.com/opengfx1030/vllm-rdna/compare/01ff11c860a1442790c6206ca9e6b0d7cdacb3a0...b71ef50a066e479418fb64b106e26174e2f067af).
 [^c-e7dce791]: opengfx1030/vllm-rdna `rdna_extras` head [`e7dce791392f0280da06e3c1f9bb46c7ea4b84f5`](https://github.com/opengfx1030/vllm-rdna/commit/e7dce791392f0280da06e3c1f9bb46c7ea4b84f5), "perf(rdna2): MixedStepController, prefill fusions, W8A16 small-M, and adaptive MTP concurrency (rebased #262 onto rdna_extras) (#269)", committed 2026-12-07 02:07 Europe/Paris; range [`315fcb70...e7dce791`](https://github.com/opengfx1030/vllm-rdna/compare/315fcb7045283f8be0ee1697e64d4ca18f971042...e7dce791392f0280da06e3c1f9bb46c7ea4b84f5) = #264, #265, #266, #268, #267, #269. Box clang 17 occupancy counts are on the linked pages.
 [^wvsplitkrc-na]: dest `csrc/rocm/skinny_gemms.cu` @ `a63a6b0010fd4e761fb14393e32d3491f4a1460b`: L1364 `#if defined(__gfx950__)`, L1368-L1369 `amdgpu_waves_per_eu(1, 1)` on `wvSplitKrc_`; L1840-L1848 `#else` `UNREACHABLE_CODE` stub with no attribute and no `launch_bounds`; L1849 stale `#endif  // defined(__HIP__GFX9__)` comment. https://github.com/opengfx1030/vllm-rdna/blob/a63a6b0010fd4e761fb14393e32d3491f4a1460b/csrc/rocm/skinny_gemms.cu#L1364-L1369 ; https://github.com/opengfx1030/vllm-rdna/blob/a63a6b0010fd4e761fb14393e32d3491f4a1460b/csrc/rocm/skinny_gemms.cu#L1840-L1849
-[^c-rad-gemm]: opengfx1030/radiance [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3) vs [`8a2249d1a401a6bc64e847128a8f99cbce9b789b`](https://github.com/opengfx1030/radiance/commit/8a2249d1a401a6bc64e847128a8f99cbce9b789b). Launch bounds on the linked page.
+[^c-rad-gemm]: opengfx1030/radiance [`581a9c1c0f8c48ea599f845569581f79a0c7dbf4`](https://github.com/opengfx1030/radiance/commit/581a9c1c0f8c48ea599f845569581f79a0c7dbf4) vs [`f8255c35f421ccabff3495c5b07a484db2c124e3`](https://github.com/opengfx1030/radiance/commit/f8255c35f421ccabff3495c5b07a484db2c124e3). Launch bounds on the linked page.
